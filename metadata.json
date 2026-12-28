@@ -1,0 +1,6 @@
+{
+  "name": "Linden Roastery",
+  "description": "A calm neighborhood coffee roastery subscription launch page with small-batch origins, an editable layered bag label studio, and a Firestore-backed founding waitlist.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

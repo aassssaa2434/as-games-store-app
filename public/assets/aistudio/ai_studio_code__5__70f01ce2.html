@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AS Games Store - Download & Play</title>
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-main: #090d16;
+      --bg-card: #121826;
+      --bg-input: #1b2438;
+      --accent: #6366f1;
+      --accent-hover: #4f46e5;
+      --success: #10b981;
+      --success-hover: #059669;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --border: #25304a;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* Navbar */
+    header {
+      background: rgba(18, 24, 38, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      padding: 12px 24px;
+    }
+
+    .nav-container {
+      max-width: 1280px;
+      margin: auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+    }
+
+    .logo {
+      font-size: 1.45rem;
+      font-weight: 800;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      letter-spacing: -0.5px;
+    }
+
+    .logo span { color: var(--accent); }
+
+    .logo-img {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      object-fit: cover;
+      border: 1.5px solid rgba(168, 85, 247, 0.75);
+      box-shadow: 0 0 14px rgba(168, 85, 247, 0.45);
+      flex-shrink: 0;
+    }
+
+    /* Enhanced Search Bar */
+    .search-box {
+      flex: 1;
+      max-width: 440px;
+      min-width: 220px;
+      position: relative;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 13px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 0.95rem;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .search-box input {
+      width: 100%;
+      padding: 10px 38px 10px 38px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-main);
+      outline: none;
+      font-size: 0.92rem;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .search-box input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22);
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(148, 163, 184, 0.2);
+      border: none;
+      color: var(--text-main);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.95rem;
+      line-height: 1;
+    }
+
+    .search-clear.visible { display: flex; }
+    .search-clear:hover { background: var(--danger); }
+
+    .search-suggestions {
+      position: absolute;
+      top: calc(100% + 7px);
+      left: 0;
+      right: 0;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.55);
+      display: none;
+      z-index: 250;
+      max-height: 310px;
+      overflow-y: auto;
+    }
+
+    .search-suggestions.open { display: block; }
+
+    .suggestion-item {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 14px;
+      cursor: pointer;
+      border-bottom: 1px solid var(--border);
+      transition: background 0.15s;
+    }
+
+    .suggestion-item:last-child { border-bottom: none; }
+    .suggestion-item:hover { background: var(--bg-input); }
+
+    .suggestion-item img {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    .suggestion-info { flex: 1; min-width: 0; }
+    .suggestion-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .suggestion-sub { font-size: 0.76rem; color: var(--text-muted); }
+
+    .search-status {
+      margin-bottom: 16px;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-card);
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    @media (max-width: 820px) {
+      .search-box {
+        order: 3;
+        flex-basis: 100%;
+        max-width: 100%;
+      }
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 9px 15px;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      text-decoration: none;
+    }
+
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-success:hover { background: var(--success-hover); }
+    .btn-warning { background: var(--warning); color: #111827; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-outline {
+      background: transparent;
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
+    .btn-outline:hover { background: var(--bg-input); }
+
+    /* Notification Bell */
+    .notif-wrapper { position: relative; }
+
+    .notif-bell {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 1.1rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .notif-count {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      background: var(--danger);
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 20px;
+      display: none;
+    }
+
+    .notif-dropdown {
+      position: absolute;
+      top: 48px;
+      right: 0;
+      width: 310px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);
+      display: none;
+      z-index: 200;
+      overflow: hidden;
+    }
+
+    .notif-dropdown.open { display: block; }
+
+    .notif-dropdown-header {
+      padding: 12px 15px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+
+    .notif-list {
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    .notif-item {
+      padding: 11px 15px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.84rem;
+    }
+
+    .notif-item small {
+      display: block;
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      margin-top: 2px;
+    }
+
+    .user-profile {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: var(--bg-input);
+      padding: 4px 12px 4px 5px;
+      border-radius: 30px;
+      border: 1px solid var(--border);
+    }
+
+    .user-profile img {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+
+    .user-profile span {
+      font-size: 0.88rem;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Main Content */
+    main {
+      max-width: 1280px;
+      margin: 25px auto;
+      padding: 0 20px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #1e1b4b, #312e81, #121826);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      margin-bottom: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .hero-brand {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .hero-logo {
+      width: 96px;
+      height: 96px;
+      border-radius: 18px;
+      object-fit: cover;
+      border: 2px solid rgba(168, 85, 247, 0.75);
+      box-shadow: 0 0 24px rgba(168, 85, 247, 0.45);
+      flex-shrink: 0;
+    }
+
+    .hero h1 { font-size: 1.95rem; font-weight: 800; margin-bottom: 6px; }
+    .hero p { color: var(--text-muted); max-width: 600px; font-size: 0.96rem; }
+
+    /* Categories */
+    .categories {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+    }
+
+    .cat-btn {
+      padding: 7px 16px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+      font-weight: 600;
+      font-size: 0.86rem;
+      transition: 0.2s;
+    }
+
+    .cat-btn.active, .cat-btn:hover {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    /* Game Grid */
+    .games-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+      gap: 20px;
+    }
+
+    .game-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      transition: transform 0.2s, border-color 0.2s;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .game-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--accent);
+    }
+
+    .game-cover {
+      width: 100%;
+      height: 165px;
+      object-fit: cover;
+      background: #1e293b;
+    }
+
+    .game-body {
+      padding: 15px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .game-title { font-size: 1.08rem; font-weight: 700; margin-bottom: 3px; }
+    .game-dev { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 8px; }
+    .game-snippet {
+      font-size: 0.83rem;
+      color: var(--text-muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+
+    .game-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      margin-bottom: 10px;
+    }
+
+    .card-dl-btn {
+      width: 100%;
+      justify-content: center;
+      padding: 8px;
+      font-size: 0.85rem;
+    }
+
+    .badge {
+      background: rgba(99, 102, 241, 0.18);
+      color: #a5b4fc;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    /* Modals */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      backdrop-filter: blur(5px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 20px;
+    }
+
+    .modal-overlay.open { display: flex; }
+
+    .modal {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      width: 100%;
+      max-width: 700px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 24px;
+      position: relative;
+    }
+
+    .modal-sm { max-width: 400px; }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 1.6rem;
+      cursor: pointer;
+    }
+
+    .close-btn:hover { color: #fff; }
+
+    /* Forms */
+    .form-group { margin-bottom: 14px; }
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width: 550px) {
+      .form-row { grid-template-columns: 1fr; }
+    }
+
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="url"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 10px 14px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text-main);
+      font-size: 0.92rem;
+      outline: none;
+    }
+
+    input[type="file"] {
+      width: 100%;
+      padding: 8px;
+      background: var(--bg-input);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    textarea { min-height: 95px; resize: vertical; }
+
+    /* Upload Progress Bar */
+    .progress-wrap {
+      display: none;
+      margin-top: 15px;
+      background: var(--bg-input);
+      border-radius: 10px;
+      padding: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .progress-bar-bg {
+      width: 100%;
+      height: 10px;
+      background: #0f172a;
+      border-radius: 5px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--success);
+      transition: width 0.2s;
+    }
+
+    /* Details Modal */
+    .details-header {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+
+    .details-icon {
+      width: 90px;
+      height: 90px;
+      border-radius: 16px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+    }
+
+    .screenshots-grid {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      padding: 10px 0;
+      margin-bottom: 15px;
+    }
+
+    .screenshots-grid img {
+      height: 160px;
+      border-radius: 10px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+    }
+
+    .info-box {
+      background: var(--bg-input);
+      padding: 14px;
+      border-radius: 12px;
+      margin-bottom: 15px;
+      white-space: pre-line;
+      font-size: 0.92rem;
+    }
+
+    .specs-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .spec-item {
+      background: var(--bg-input);
+      padding: 10px;
+      border-radius: 10px;
+      text-align: center;
+    }
+
+    .spec-item small {
+      display: block;
+      color: var(--text-muted);
+      font-size: 0.75rem;
+    }
+
+    .admin-actions-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 50px 20px;
+      color: var(--text-muted);
+      background: var(--bg-card);
+      border-radius: 14px;
+      border: 1px dashed var(--border);
+    }
+
+    /* Floating Download Toast Notification */
+    .toast-container {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 2000;
+      max-width: 360px;
+      width: calc(100% - 44px);
+    }
+
+    .toast-notif {
+      background: #161f33;
+      border: 1px solid var(--accent);
+      border-left: 5px solid var(--success);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      animation: slideIn 0.3s ease forwards;
+    }
+
+    .toast-notif img {
+      width: 46px;
+      height: 46px;
+      border-radius: 10px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    .toast-body { flex: 1; min-width: 0; }
+    .toast-title { font-weight: 700; font-size: 0.92rem; color: #fff; }
+    .toast-msg { font-size: 0.82rem; color: var(--text-muted); word-break: break-word; }
+
+    .toast-progress {
+      height: 4px;
+      background: #0f172a;
+      border-radius: 3px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+
+    .toast-progress-bar {
+      height: 100%;
+      width: 0%;
+      background: var(--success);
+      transition: width 1.2s ease;
+    }
+
+    @keyframes slideIn {
+      from { transform: translateX(120%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header>
+    <div class="nav-container">
+      <div class="logo">
+        <img src="logo.png" alt="AS Games Store Logo" class="logo-img" />
+        <div>AS <span>Games Store</span></div>
+      </div>
+
+      <!-- Search Bar -->
+      <div class="search-box" id="searchBox">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="searchInput" placeholder="Search games, developers, tags... (Press /)" autocomplete="off" />
+        <button type="button" class="search-clear" id="searchClearBtn" title="Clear search">&times;</button>
+        <div class="search-suggestions" id="searchSuggestions"></div>
+      </div>
+
+      <div class="nav-actions">
+        <!-- Notification Bell -->
+        <div class="notif-wrapper">
+          <button class="notif-bell" id="notifBellBtn" title="Notifications">
+            🔔
+            <span class="notif-count" id="notifCountBadge">0</span>
+          </button>
+          <div class="notif-dropdown" id="notifDropdown">
+            <div class="notif-dropdown-header">
+              <span>Notifications</span>
+              <button id="clearNotifBtn" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:0.78rem;">Clear All</button>
+            </div>
+            <div class="notif-list" id="notifList">
+              <div class="notif-item" style="color: var(--text-muted);">No notifications yet.</div>
+            </div>
+          </div>
+        </div>
+
+        <button class="btn btn-primary" id="openUploadBtn">+ Upload Game</button>
+        
+        <button class="btn btn-outline" id="loginBtn">Sign in with Google</button>
+        
+        <div class="user-profile" id="userProfile" style="display: none;">
+          <img id="userAvatar" src="" alt="User" />
+          <span id="userName">User</span>
+          <button class="btn-outline" id="logoutBtn" style="padding: 4px 10px; border-radius: 15px; font-size: 0.78rem; cursor: pointer;">Logout</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main>
+    <section class="hero">
+      <div class="hero-brand">
+        <img src="logo.png" alt="AS Games Store" class="hero-logo" />
+        <div>
+          <h1>Welcome to AS Games Store</h1>
+          <p>Explore detailed game guides, reviews, screenshots, and download your favorite games with instant download notifications.</p>
+        </div>
+      </div>
+      <div id="adminBadge" style="display: none; background: rgba(16, 185, 129, 0.2); color: #34d399; padding: 8px 16px; border-radius: 10px; font-weight: 600; font-size: 0.9rem;">
+        🔓 Admin Mode Unlocked
+      </div>
+    </section>
+
+    <!-- Category Filter -->
+    <div class="categories" id="categoryBar">
+      <button class="cat-btn active" data-cat="All">All Games</button>
+      <button class="cat-btn" data-cat="Action">Action</button>
+      <button class="cat-btn" data-cat="Adventure">Adventure</button>
+      <button class="cat-btn" data-cat="Racing">Racing</button>
+      <button class="cat-btn" data-cat="RPG">RPG</button>
+      <button class="cat-btn" data-cat="Simulation">Simulation</button>
+      <button class="cat-btn" data-cat="Puzzle">Puzzle</button>
+      <button class="cat-btn" data-cat="Sports">Sports</button>
+      <button class="cat-btn" data-cat="Other">Other</button>
+    </div>
+
+    <!-- Search Result Status -->
+    <div class="search-status" id="searchStatus"></div>
+
+    <!-- Games Grid -->
+    <div class="games-grid" id="gamesGrid">
+      <div class="empty-state">Loading games...</div>
+    </div>
+  </main>
+
+  <!-- Floating Download Notification Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- 1. Secret Password Modal -->
+  <div class="modal-overlay" id="passwordModal">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3>Admin Verification</h3>
+        <button class="close-btn" data-close="passwordModal">&times;</button>
+      </div>
+      <form id="passwordForm">
+        <div class="form-group">
+          <label>Enter Secret Password to Upload or Edit:</label>
+          <input type="password" id="secretPasswordInput" placeholder="Enter password..." required />
+        </div>
+        <p id="passError" style="color: var(--danger); font-size: 0.85rem; margin-bottom: 10px; display: none;">
+          Incorrect password! Please try again.
+        </p>
+        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Unlock Admin Access</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. Upload / Edit Game Modal -->
+  <div class="modal-overlay" id="uploadModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="uploadModalTitle">Upload New Game / App</h3>
+        <button class="close-btn" data-close="uploadModal">&times;</button>
+      </div>
+      <form id="uploadForm">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Game / App Name *</label>
+            <input type="text" id="gameTitle" placeholder="e.g. Cyber Runner 3D" required />
+          </div>
+          <div class="form-group">
+            <label>Developer / Publisher *</label>
+            <input type="text" id="gameDev" placeholder="Studio or Developer Name" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Category *</label>
+            <select id="gameCategory" required>
+              <option value="Action">Action</option>
+              <option value="Adventure">Adventure</option>
+              <option value="Racing">Racing</option>
+              <option value="RPG">RPG</option>
+              <option value="Simulation">Simulation</option>
+              <option value="Puzzle">Puzzle</option>
+              <option value="Sports">Sports</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Version *</label>
+            <input type="text" id="gameVersion" placeholder="e.g. v1.0.5" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Platform / System Requirements</label>
+            <input type="text" id="gamePlatform" placeholder="e.g. Android 8.0+ / Windows 10" />
+          </div>
+          <div class="form-group">
+            <label>Age Rating</label>
+            <select id="gameRating">
+              <option value="Everyone">Everyone (3+)</option>
+              <option value="Teen">Teen (12+)</option>
+              <option value="Mature 16+">Mature (16+)</option>
+              <option value="Adults 18+">Adults (18+)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Tags (comma separated)</label>
+          <input type="text" id="gameTags" placeholder="e.g. Offline, 3D, Free, Multiplayer" />
+        </div>
+
+        <div class="form-group">
+          <label>About This Game (Write full story & overview) *</label>
+          <textarea id="gameDesc" placeholder="Write everything about this game, story, gameplay experience..." required></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>Key Features (Optional)</label>
+          <textarea id="gameFeatures" style="min-height: 75px;" placeholder="- HD Graphics&#10;- Smooth Controls&#10;- Offline Mode"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>How to Play / Install Guide (Optional)</label>
+          <textarea id="gameGuide" style="min-height: 70px;" placeholder="Step 1: Download the file...&#10;Step 2: Install and enjoy!"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>What's New / Changelog (Optional)</label>
+          <textarea id="gameChangelog" style="min-height: 60px;" placeholder="Bug fixes, new levels, performance improvements..."></textarea>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label id="coverLabel">App Icon / Cover Image *</label>
+            <input type="file" id="gameCover" accept="image/*" required />
+          </div>
+          <div class="form-group">
+            <label>Screenshots (Select multiple)</label>
+            <input type="file" id="gameScreenshots" accept="image/*" multiple />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Upload Game File (.apk, .zip, .rar, .exe, etc.)</label>
+          <input type="file" id="gameFile" />
+        </div>
+
+        <div class="form-group">
+          <label>Or External Download URL (if not uploading file)</label>
+          <input type="url" id="externalUrl" placeholder="https://..." />
+        </div>
+
+        <div class="progress-wrap" id="uploadProgressWrap">
+          <div id="uploadStatusText" style="font-size: 0.88rem;">Preparing upload...</div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="uploadProgressBar"></div>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-success" id="submitUploadBtn" style="width: 100%; justify-content: center; margin-top: 15px;">
+          🚀 Publish to Store
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Game Details Modal -->
+  <div class="modal-overlay" id="detailsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Game Details</h3>
+        <button class="close-btn" data-close="detailsModal">&times;</button>
+      </div>
+      <div id="detailsContent"></div>
+    </div>
+  </div>
+
+  <!-- Firebase Modular SDK (v13.5.1) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, getDocs, doc, deleteDoc, updateDoc, increment, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+    import { getStorage, ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
+
+    // =========================================================================
+    // REPLACE WITH YOUR OWN FIREBASE PROJECT CONFIGURATION
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
+      messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    const SECRET_PASS = "19861";
+
+    // Initialize Firebase
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
+    const provider = new GoogleAuthProvider();
+
+    // State
+    let currentUser = null;
+    let isAdminUnlocked = false;
+    let allGames = [];
+    let selectedCategory = "All";
+    let editingGameId = null;
+    let notifications = [];
+    let unreadCount = 0;
+
+    // DOM Elements
+    const loginBtn = document.getElementById("loginBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const userProfile = document.getElementById("userProfile");
+    const userAvatar = document.getElementById("userAvatar");
+    const userName = document.getElementById("userName");
+    const openUploadBtn = document.getElementById("openUploadBtn");
+    const adminBadge = document.getElementById("adminBadge");
+    const gamesGrid = document.getElementById("gamesGrid");
+
+    // Search DOM Elements
+    const searchBox = document.getElementById("searchBox");
+    const searchInput = document.getElementById("searchInput");
+    const searchClearBtn = document.getElementById("searchClearBtn");
+    const searchSuggestions = document.getElementById("searchSuggestions");
+    const searchStatus = document.getElementById("searchStatus");
+
+    // Notification Elements
+    const notifBellBtn = document.getElementById("notifBellBtn");
+    const notifDropdown = document.getElementById("notifDropdown");
+    const notifCountBadge = document.getElementById("notifCountBadge");
+    const notifList = document.getElementById("notifList");
+    const toastContainer = document.getElementById("toastContainer");
+
+    // Helper: Escape HTML
+    function escapeHtml(text) {
+      if (!text) return "";
+      return String(text)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    // Helper: Format File Size
+    function formatBytes(bytes) {
+      if (!bytes || bytes === 0) return "Unknown";
+      const sizes = ["Bytes", "KB", "MB", "GB"];
+      const i = Math.floor(Math.log(bytes) / Math.log(1024));
+      return (bytes / Math.pow(1024, i)).toFixed(2) + " " + sizes[i];
+    }
+
+    // Notification System
+    function pushNotification({ title, message, iconUrl, showProgress = false }) {
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      notifications.unshift({ title, message, timeStr });
+      unreadCount++;
+      renderNotifications();
+
+      const toast = document.createElement("div");
+      toast.className = "toast-notif";
+      toast.innerHTML = `
+        <img src="${escapeHtml(iconUrl || 'logo.png')}" alt="Icon" />
+        <div class="toast-body">
+          <div class="toast-title">${escapeHtml(title)}</div>
+          <div class="toast-msg">${escapeHtml(message)}</div>
+          ${showProgress ? `<div class="toast-progress"><div class="toast-progress-bar"></div></div>` : ""}
+        </div>
+      `;
+      toastContainer.appendChild(toast);
+
+      if (showProgress) {
+        setTimeout(() => {
+          const bar = toast.querySelector(".toast-progress-bar");
+          if (bar) bar.style.width = "100%";
+        }, 60);
+      }
+
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        toast.style.transition = "opacity 0.4s";
+        setTimeout(()

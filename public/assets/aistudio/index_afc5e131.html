@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AS Game Store</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { background-color: #121212; color: #ffffff; padding-bottom: 90px; }
+
+        /* Header & Search Bar (Play Store Style) */
+        header { background: #1f1f1f; padding: 15px; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+        .header-inner { max-width: 800px; margin: 0 auto; }
+        .top-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+        .logo { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: bold; color: #00e676; }
+        .logo-icon { background: #00e676; color: #121212; width: 35px; height: 35px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 900; }
+
+        .admin-toggle { background: #2c2c2c; color: #ccc; border: 1px solid #444; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+        .admin-toggle.unlocked { background: rgba(0, 230, 118, 0.15); color: #00e676; border-color: #00e676; }
+
+        .search-box { width: 100%; padding: 10px 15px; border-radius: 25px; border: none; background: #2c2c2c; color: white; font-size: 15px; outline: none; }
+        .search-box:focus { box-shadow: 0 0 0 2px #00e676; }
+
+        /* Tabs */
+        .tabs { display: flex; background: #1f1f1f; border-bottom: 1px solid #333; }
+        .tabs-inner { display: flex; width: 100%; max-width: 800px; margin: 0 auto; }
+        .tab { flex: 1; text-align: center; padding: 12px; cursor: pointer; font-weight: bold; color: #aaa; border-bottom: 3px solid transparent; transition: 0.2s; }
+        .tab.active { color: #00e676; border-bottom: 3px solid #00e676; }
+
+        /* Content Container */
+        .container { padding: 15px; max-width: 800px; margin: 0 auto; }
+
+        /* Game Card */
+        .game-card { background: #1e1e1e; border-radius: 12px; padding: 12px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #2c2c2c; }
+        .game-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .game-thumb { width: 58px; height: 58px; flex-shrink: 0; border-radius: 12px; background: #2b2b2b; display: flex; align-items: center; justify-content: center; font-size: 26px; overflow: hidden; }
+        .game-thumb img { width: 100%; height: 100%; object-fit: cover; }
+        .game-details { min-width: 0; }
+        .game-details h3 { font-size: 16px; margin-bottom: 4px; word-wrap: break-word; }
+        .game-details p { font-size: 12px; color: #aaa; }
+
+        .card-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .install-btn { background: #00e676; color: #000; border: none; padding: 8px 18px; border-radius: 20px; font-weight: bold; text-decoration: none; font-size: 13px; cursor: pointer; display: inline-block; transition: 0.2s; }
+        .install-btn:hover { background: #00c853; }
+        .delete-btn { background: #2c2c2c; color: #ff5252; border: 1px solid #444; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+        .delete-btn:hover { background: #ff5252; color: #fff; border-color: #ff5252; }
+
+        /* Story Card */
+        .story-card { background: #1e1e1e; border-radius: 12px; padding: 15px; margin-bottom: 15px; border: 1px solid #2c2c2c; }
+        .story-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
+        .story-card h3 { color: #ffab40; font-size: 17px; }
+        .story-card p { font-size: 14px; line-height: 1.6; color: #ddd; white-space: pre-line; }
+
+        .empty-msg { text-align: center; color: #888; padding: 40px 10px; font-size: 15px; }
+
+        /* Floating Plus Button */
+        .fab { position: fixed; bottom: 20px; right: 20px; width: 56px; height: 56px; border-radius: 50%; background: #00e676; color: #000; font-size: 30px; border: none; box-shadow: 0 4px 15px rgba(0,230,118,0.4); cursor: pointer; display: flex; align-items: center; justify-content: center; font-weight: bold; z-index: 150; transition: transform 0.15s; }
+        .fab:active { transform: scale(0.95); }
+
+        /* Modal */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); justify-content: center; align-items: center; z-index: 200; padding: 15px; }
+        .modal-content { background: #222; padding: 20px; border-radius: 15px; width: 100%; max-width: 420px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
+        .modal-content h2 { margin-bottom: 15px; color: #00e676; font-size: 20px; }
+        .modal-content label { display: block; font-size: 12px; color: #aaa; margin-bottom: 5px; }
+        .modal-content input, .modal-content textarea, .modal-content select { width: 100%; padding: 10px; margin-bottom: 12px; border-radius: 8px; border: 1px solid #444; background: #333; color: white; font-size: 14px; outline: none; }
+        .modal-content input:focus, .modal-content textarea:focus, .modal-content select:focus { border-color: #00e676; }
+        .modal-btns { display: flex; gap: 10px; margin-top: 5px; }
+        .modal-btns button { flex: 1; padding: 11px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 14px; }
+        .save-btn { background: #00e676; color: black; }
+        .close-btn { background: #ff5252; color: white; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="header-inner">
+        <div class="top-bar">
+            <div class="logo">
+                <div class="logo-icon">AS</div>
+                <span>AS Game Store</span>
+            </div>
+            <button class="admin-toggle" id="adminToggleBtn" onclick="toggleAdminMode()">🔒 Admin</button>
+        </div>
+        <input type="text" class="search-box" id="searchInput" oninput="renderAll()" placeholder="Search games or stories...">
+    </div>
+</header>
+
+<div class="tabs">
+    <div class="tabs-inner">
+        <div class="tab active" onclick="switchTab('games', this)">🎮 Games</div>
+        <div class="tab" onclick="switchTab('stories', this)">📖 Game Stories</div>
+    </div>
+</div>
+
+<div class="container" id="gamesSection"></div>
+<div class="container" id="storiesSection" style="display: none;"></div>
+
+<!-- Add Button -->
+<button class="fab" onclick="openAddModal()" title="Add new post">+</button>
+
+<!-- Admin Modal -->
+<div class="modal" id="adminModal" onclick="if(event.target === this) closeModal()">
+    <div class="modal-content">
+        <h2>Add New Post</h2>
+
+        <label for="postType">Post Type</label>
+        <select id="postType" onchange="toggleForm()">
+            <option value="game">New Game</option>
+            <option value="story">New Game Story</option>
+        </select>
+
+        <div id="gameFields">
+            <input type="text" id="gIcon" placeholder="Icon (Emoji like 🏎️ or Image URL)">
+            <input type="text" id="gName" placeholder="Game Name (e.g., Minecraft)">
+            <input type="text" id="gInfo" placeholder="Category & Size (e.g., Adventure • 200 MB • ⭐ 4.8)">
+            <input type="text" id="gLink" placeholder="Download Link (e.g., https://play.google.com/...)">
+        </div>
+
+        <div id="storyFields" style="display: none;">
+            <input type="text" id="sTitle" placeholder="Story Title">
+            <textarea id="sBody" rows="5" placeholder="Write the game story here..."></textarea>
+        </div>
+
+        <div class="modal-btns">
+            <button class="save-btn" onclick="addPost()">Publish</button>
+            <button class="close-btn" onclick="closeModal()">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const ADMIN_PASS = "1234"; // Change this for personal use (use a backend for real security)
+    let isAdmin = false;
+
+    const defaultGames = [
+        {
+            id: 1,
+            icon: "🧸",
+            name: "Poppy Playtime Mobile",
+            info: "Horror • 1.2 GB • ⭐ 4.8",
+            link: "https://play.google.com"
+        },
+        {
+            id: 2,
+            icon: "👵",
+            name: "Granny Mod Menu",
+            info: "Action/Horror • 150 MB • ⭐ 4.7",
+            link: "https://play.google.com"
+        }
+    ];
+
+    const defaultStories = [
+        {
+            id: 1,
+            title: "The Mystery of the Abandoned Toy Factory (Poppy Playtime)",
+            body: "Years ago, everyone working inside Playtime Co. vanished without a trace.\n\nTonight, you step back inside the darkened factory to uncover what really happened behind those locked doors..."
+        }
+    ];
+
+    function loadData(key, fallback) {
+        const saved = localStorage.getItem(key);
+        if (saved === null) {
+            localStorage.setItem(key, JSON.stringify(fallback));
+            return fallback;
+        }
+        try {
+            return JSON.parse(saved);
+        } catch {
+            return fallback;
+        }
+    }
+
+    let games = loadData("as_store_games", defaultGames);
+    let stories = loadData("as_store_stories", defaultStories);
+
+    function saveData() {
+        localStorage.setItem("as_store_games", JSON.stringify(games));
+        localStorage.setItem("as_store_stories", JSON.stringify(stories));
+    }
+
+    function updateAdminButton() {
+        const btn = document.getElementById("adminToggleBtn");
+        if (isAdmin) {
+            btn.textContent = "🔓 Admin (Lock)";
+            btn.classList.add("unlocked");
+        } else {
+            btn.textContent = "🔒 Admin";
+            btn.classList.remove("unlocked");
+        }
+    }
+
+    function authenticateAdmin() {
+        if (isAdmin) return true;
+        const pass = prompt("Enter admin password (default: 1234):");
+        if (pass === ADMIN_PASS) {
+            isAdmin = true;
+            updateAdminButton();
+            renderAll();
+            return true;
+        } else if (pass !== null) {
+            alert("Incorrect password!");
+        }
+        return false;
+    }
+
+    function toggleAdminMode() {
+        if (isAdmin) {
+            isAdmin = false;
+            updateAdminButton();
+            renderAll();
+        } else {
+            authenticateAdmin();
+        }
+    }
+
+    function getSafeUrl(url) {
+        if (!url) return "";
+        const trimmed = url.trim();
+        if (/^https?:\/\//i.test(trimmed)) return trimmed;
+        if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(trimmed)) return "https://" + trimmed;
+        return "";
+    }
+
+    function switchTab(tab, el) {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        el.classList.add('active');
+        document.getElementById('gamesSection').style.display = tab === 'games' ? 'block' : 'none';
+        document.getElementById('storiesSection').style.display = tab === 'stories' ? 'block' : 'none';
+    }
+
+    function createThumbnail(iconValue, altText) {
+        const thumb = document.createElement('div');
+        thumb.className = 'game-thumb';
+
+        const safeImgUrl = /^https?:\/\//i.test((iconValue || '').trim()) ? iconValue.trim() : "";
+        if (safeImgUrl) {
+            const img = document.createElement('img');
+            img.src = safeImgUrl;
+            img.alt = altText;
+            img.onerror = () => {
+                thumb.innerHTML = "";
+                thumb.textContent = "🎮";
+            };
+            thumb.appendChild(img);
+        } else {
+            thumb.textContent = iconValue || "🎮";
+        }
+        return thumb;
+    }
+
+    function renderAll() {
+        const query = document.getElementById('searchInput').value.toLowerCase().trim();
+
+        // Render Games
+        const gamesSection = document.getElementById('gamesSection');
+        gamesSection.innerHTML = "";
+        const filteredGames = games.filter(g =>
+            g.name.toLowerCase().includes(query) || g.info.toLowerCase().includes(query)
+        );
+
+        if (filteredGames.length === 0) {
+            gamesSection.innerHTML = '<div class="empty-msg">No games found.</div>';
+        } else {
+            filteredGames.forEach(game => {
+                const card = document.createElement('div');
+                card.className = 'game-card';
+
+                const infoWrap = document.createElement('div');
+                infoWrap.className = 'game-info';
+
+                const thumb = createThumbnail(game.icon, game.name);
+
+                const details = document.createElement('div');
+                details.className = 'game-details';
+                const h3 = document.createElement('h3');
+                h3.textContent = game.name;
+                const p = document.createElement('p');
+                p.textContent = game.info || "Game";
+                details.append(h3, p);
+
+                infoWrap.append(thumb, details);
+
+                const actions = document.createElement('div');
+                actions.className = 'card-actions';
+
+                const safeLink = getSafeUrl(game.link);
+                if (safeLink) {
+                    const link = document.createElement('a');
+                    link.className = 'install-btn';
+                    link.href = safeLink;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.textContent = 'Install';
+                    actions.appendChild(link);
+                } else {
+                    const btn = document.createElement('button');
+                    btn.className = 'install-btn';
+                    btn.textContent = 'Install';
+                    btn.onclick = () => alert("No download link has been added for this game yet.");
+                    actions.appendChild(btn);
+                }
+
+                if (isAdmin) {
+                    const delBtn = document.createElement('button');
+                    delBtn.className = 'delete-btn';
+                    delBtn.title = 'Delete';
+                    delBtn.textContent = '✕';
+                    delBtn.onclick = () => deleteItem('game', game.id);
+                    actions.appendChild(delBtn);
+                }
+
+                card.append(infoWrap, actions);
+                gamesSection.appendChild(card);
+            });
+        }
+
+        // Render Stories
+        const storiesSection = document.getElementById('storiesSection');
+        storiesSection.innerHTML = "";
+        const filteredStories = stories.filter(s =>
+            s.title.toLowerCase().includes(query) || s.body.toLowerCase().includes(query)
+        );
+
+        if (filteredStories.length === 0) {
+            storiesSection.innerHTML = '<div class="empty-msg">No stories found.</div>';
+        } else {
+            filteredStories.forEach(story => {
+                const card = document.createElement('div');
+                card.className = 'story-card';
+
+                const header = document.createElement('div');
+                header.className = 'story-header';
+
+                const h3 = document.createElement('h3');
+                h3.textContent = story.title;
+                header.appendChild(h3);
+
+                if (isAdmin) {
+                    const delBtn = document.createElement('button');
+                    delBtn.className = 'delete-btn';
+                    delBtn.title = 'Delete';
+                    delBtn.textContent = '✕';
+                    delBtn.onclick = () => deleteItem('story', story.id);
+                    header.appendChild(delBtn);
+                }
+
+                const p = document.createElement('p');
+                p.textContent = story.body;
+
+                card.append(header, p);
+                storiesSection.appendChild(card);
+            });
+        }
+    }
+
+    function openAddModal() {
+        if (authenticateAdmin()) {
+            document.getElementById('adminModal').style.display = 'flex';
+        }
+    }
+
+    function closeModal() {
+        document.getElementById('adminModal').style.display = 'none';
+        document.getElementById('gIcon').value = "";
+        document.getElementById('gName').value = "";
+        document.getElementById('gInfo').value = "";
+        document.getElementById('gLink').value = "";
+        document.getElementById('sTitle').value = "";
+        document.getElementById('sBody').value = "";
+    }
+
+    function toggleForm() {
+        const type = document.getElementById('postType').value;
+        document.getElementById('gameFields').style.display = type === 'game' ? 'block' : 'none';
+        document.getElementById('storyFields').style.display = type === 'story' ? 'block' : 'none';
+    }
+
+    function addPost() {
+        const type = document.getElementById('postType').value;
+        if (type === 'game') {
+            const icon = document.getElementById('gIcon').value.trim() || "🎮";
+            const name = document.getElementById('gName').value.trim();
+            const info = document.getElementById('gInfo').value.trim() || "Game";
+            const link = document.getElementById('gLink').value.trim();
+
+            if (!name) return alert("Please enter a game name!");
+
+            games.unshift({ id: Date.now(), icon, name, info, link });
+            saveData();
+            switchTab('games', document.querySelectorAll('.tab')[0]);
+        } else {
+            const title = document.getElementById('sTitle').value.trim();
+            const body = document.getElementById('sBody').value.trim();
+
+            if (!title || !body) return alert("Please enter both a story title and content!");
+
+            stories.unshift({ id: Date.now(), title, body });
+            saveData();
+            switchTab('stories', document.querySelectorAll('.tab')[1]);
+        }
+
+        renderAll();
+        closeModal();
+    }
+
+    function deleteItem(type, id) {
+        if (!isAdmin) return;
+        if (!confirm("Are you sure you want to delete this item?")) return;
+
+        if (type === 'game') {
+            games = games.filter(g => g.id !== id);
+        } else {
+            stories = stories.filter(s => s.id !== id);
+        }
+        saveData();
+        renderAll();
+    }
+
+    // Initial render
+    renderAll();
+</script>
+
+</body>
+</html>

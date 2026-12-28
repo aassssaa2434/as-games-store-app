@@ -1,0 +1,144 @@
+{
+  "entities": {
+    "GameItem": {
+      "title": "GameItem",
+      "description": "A published game listing in AS Games Store. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the admin who published this game.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the game or app.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "developer": {
+          "type": "string",
+          "description": "Developer or publisher name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Action", "Adventure", "Racing", "RPG", "Simulation", "Puzzle", "Sports", "Other"],
+          "description": "Storefront category."
+        },
+        "version": {
+          "type": "string",
+          "description": "Version label such as v1.0.5.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "platform": {
+          "type": "string",
+          "description": "Platform or system requirements.",
+          "maxLength": 120
+        },
+        "rating": {
+          "type": "string",
+          "enum": ["Everyone", "Teen", "Mature 16+", "Adults 18+"],
+          "description": "Age rating."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 12 searchable tags.",
+          "maxLength": 12
+        },
+        "description": {
+          "type": "string",
+          "description": "Full overview, story, and gameplay description.",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "features": {
+          "type": "string",
+          "description": "Optional key features list.",
+          "maxLength": 2000
+        },
+        "guide": {
+          "type": "string",
+          "description": "Optional install or how-to-play guide.",
+          "maxLength": 2000
+        },
+        "changelog": {
+          "type": "string",
+          "description": "Optional changelog notes.",
+          "maxLength": 2000
+        },
+        "coverUrl": {
+          "type": "string",
+          "description": "HTTPS URL for cover image or empty string.",
+          "maxLength": 1000
+        },
+        "screenshots": {
+          "type": "array",
+          "description": "Up to 8 HTTPS screenshot URLs.",
+          "maxLength": 8
+        },
+        "downloadUrl": {
+          "type": "string",
+          "description": "Optional HTTPS/HTTP download URL.",
+          "maxLength": 1000
+        },
+        "fileSize": {
+          "type": "string",
+          "description": "Formatted file size label.",
+          "maxLength": 40
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Uploaded file name if applicable.",
+          "maxLength": 160
+        },
+        "downloads": {
+          "type": "integer",
+          "description": "Cumulative download counter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "developer",
+        "category",
+        "version",
+        "platform",
+        "rating",
+        "tags",
+        "description",
+        "features",
+        "guide",
+        "changelog",
+        "coverUrl",
+        "screenshots",
+        "downloadUrl",
+        "fileSize",
+        "fileName",
+        "downloads",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/GameItem" },
+      "description": "Public game storefront catalog managed by verified admins; visitors may increment downloads by 1."
+    }
+  }
+}

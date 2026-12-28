@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-as-bg: #090d16;
+  --color-as-card: #121826;
+  --color-as-input: #1b2438;
+  --color-as-accent: #6366f1;
+  --color-as-accent-hover: #4f46e5;
+  --color-as-success: #10b981;
+  --color-as-success-hover: #059669;
+  --color-as-danger: #ef4444;
+  --color-as-warning: #f59e0b;
+  --color-as-border: #25304a;
+  --color-as-muted: #94a3b8;
+}
+
+@layer base {
+  html, body {
+    margin: 0;
+    background-color: #090d16;
+    color: #f8fafc;
+    font-family: var(--font-sans);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :focus-visible {
+    outline: 2px solid #6366f1;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes slideInToast {
+  from {
+    transform: translateX(120%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.toast-enter {
+  animation: slideInToast 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
