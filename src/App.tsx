@@ -648,10 +648,12 @@ function AsGamesStore() {
                     <h3 className="text-base font-bold text-white leading-snug mb-0.5 truncate">
                       {game.title}
                     </h3>
-                    <p className="text-xs text-as-muted mb-2 truncate">{game.developer}</p>
-                    <p className="text-xs text-as-muted line-clamp-2 mb-3 leading-relaxed">
-                      {game.description}
-                    </p>
+                    <p className="text-xs text-as-muted mb-2.5 truncate">{game.developer}</p>
+                    {game.description && game.description.trim() !== game.title.trim() && (
+                      <p className="text-xs text-as-muted line-clamp-2 mb-3 leading-relaxed">
+                        {game.description}
+                      </p>
+                    )}
                   </div>
 
                   <div>

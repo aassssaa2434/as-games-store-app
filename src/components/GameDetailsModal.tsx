@@ -129,12 +129,14 @@ export function GameDetailsModal({
 
         {/* Description & Sections */}
         <div className="space-y-3.5 mb-5">
-          <div className="bg-as-input rounded-xl p-4">
-            <h4 className="text-xs font-bold text-indigo-300 mb-2">About This Game</h4>
-            <p className="text-sm text-neutral-200 whitespace-pre-line leading-relaxed">
-              {game.description}
-            </p>
-          </div>
+          {game.description && game.description.trim() !== game.title.trim() && (
+            <div className="bg-as-input rounded-xl p-4">
+              <h4 className="text-xs font-bold text-indigo-300 mb-2">About This Game</h4>
+              <p className="text-sm text-neutral-200 whitespace-pre-line leading-relaxed">
+                {game.description}
+              </p>
+            </div>
+          )}
 
           {game.features && (
             <div className="bg-as-input rounded-xl p-4">
