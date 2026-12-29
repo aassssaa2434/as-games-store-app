@@ -1,61 +1,68 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  increment,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  updateDoc,
-  writeBatch,
-} from 'firebase/firestore';
+import type { User } from 'firebase/auth';
 import {
   Bell,
   Download,
-  Loader2,
+  ExternalLink,
   LockOpen,
+  LogIn,
   LogOut,
+  PackageCheck,
   Plus,
   Search,
   X,
 } from 'lucide-react';
-import {
-  auth,
-  db,
-  formatFriendlyFirestoreError,
-  handleFirestoreError,
-  OperationType,
-  signInWithGoogle,
-  signOut,
-  testConnection,
-} from './lib/firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BrandLogo } from './components/BrandLogo';
 import { GameCover } from './components/GameCover';
 import { GameDetailsModal } from './components/GameDetailsModal';
 import { UploadGameModal, type SaveGamePayload } from './components/UploadGameModal';
+import { validateDownloadLink } from './lib/downloadLinks';
 import {
-  ADMIN_EMAIL,
-  GAME_CATEGORIES,
+  isVerifiedOwner,
+  signInAsOwner,
+  signOutOwner,
+  subscribeOwnerAuth,
+} from './lib/ownerAuth';
+import {
   STARTER_GAMES,
-  type GameCategory,
+  STORAGE_KEY,
   type GameItem,
   type NotificationItem,
   type ToastItem,
 } from './types';
 
-function AsGamesStore() {
-  const [user, setUser] = useState<User | null>(null);
-  const [games, setGames] = useState<GameItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [hasLoadedCloud, setHasLoadedCloud] = useState(false);
+function loadStoredGames(): GameItem[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return STARTER_GAMES;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return STARTER_GAMES;
+    return parsed.filter(
+      (item): item is GameItem =>
+        Boolean(item) &&
+        typeof item.id === 'string' &&
+        typeof item.title === 'string' &&
+        typeof item.developer === 'string' &&
+        typeof item.description === 'string' &&
+        typeof item.downloadUrl === 'string',
+    );
+  } catch {
+    return STARTER_GAMES;
+  }
+}
 
-  const [selectedCategory, setSelectedCategory] = useState<'All' | GameCategory>('All');
+function saveStoredGames(items: GameItem[]): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    throw new Error('Device storage is full. Use a smaller photo or paste an image link instead.');
+  }
+}
+
+function AsGamesStore() {
+  const [ownerUser, setOwnerUser] = useState<User | null>(null);
+  const [games, setGames] = useState<GameItem[]>(() => loadStoredGames());
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 
@@ -67,20 +74,33 @@ function AsGamesStore() {
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [editingGame, setEditingGame] = useState<GameItem | null>(null);
   const [detailsGame, setDetailsGame] = useState<GameItem | null>(null);
-  const [seeding, setSeeding] = useState(false);
+
+  const isOwner = isVerifiedOwner(ownerUser);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
-  const isAdmin = Boolean(user && user.emailVerified && user.email === ADMIN_EMAIL);
+  useEffect(() => {
+    const unsub = subscribeOwnerAuth((nextUser) => {
+      setOwnerUser(nextUser);
+      if (!nextUser) {
+        setUploadModalOpen(false);
+        setEditingGame(null);
+      }
+    });
+    return unsub;
+  }, []);
 
   const pushNotification = useCallback(
     (payload: { title: string; message: string; iconUrl?: string; showProgress?: boolean }) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-      setNotifications((prev) => [{ id, title: payload.title, message: payload.message, timeStr }, ...prev.slice(0, 24)]);
+      setNotifications((prev) => [
+        { id, title: payload.title, message: payload.message, timeStr },
+        ...prev.slice(0, 24),
+      ]);
       setUnreadCount((c) => c + 1);
       setToasts((prev) => [...prev.slice(-2), { id, ...payload }]);
 
@@ -90,37 +110,6 @@ function AsGamesStore() {
     },
     [],
   );
-
-  const loadGames = useCallback(async () => {
-    setLoading(true);
-    try {
-      const snap = await getDocs(
-        query(collection(db, 'games'), orderBy('createdAt', 'desc'), limit(50)),
-      );
-      const rows: GameItem[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<GameItem, 'id'>),
-      }));
-      setGames(rows);
-      setHasLoadedCloud(true);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'games');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    testConnection().catch(() => {});
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-    });
-    loadGames().catch((err) => {
-      console.error(err);
-      setLoading(false);
-    });
-    return unsub;
-  }, [loadGames]);
 
   // Keyboard shortcut "/" focuses search bar; Escape closes dropdowns.
   useEffect(() => {
@@ -150,210 +139,136 @@ function AsGamesStore() {
     };
   }, []);
 
-  const activeCatalog = useMemo(() => {
-    return hasLoadedCloud && games.length === 0 ? STARTER_GAMES : games;
-  }, [games, hasLoadedCloud]);
-
-  const isShowingStarter = hasLoadedCloud && games.length === 0;
-
   const filteredGames = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return activeCatalog.filter((game) => {
-      const matchCat = selectedCategory === 'All' || game.category === selectedCategory;
-      if (!matchCat) return false;
-      if (!q) return true;
-      return (
+    if (!q) return games;
+    return games.filter(
+      (game) =>
         game.title.toLowerCase().includes(q) ||
         game.developer.toLowerCase().includes(q) ||
-        game.category.toLowerCase().includes(q) ||
-        game.description.toLowerCase().includes(q) ||
-        game.tags.some((t) => t.toLowerCase().includes(q))
-      );
-    });
-  }, [activeCatalog, selectedCategory, searchQuery]);
+        game.description.toLowerCase().includes(q),
+    );
+  }, [games, searchQuery]);
 
   const suggestions = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return [];
-    return activeCatalog
+    return games
       .filter(
         (g) =>
           g.title.toLowerCase().includes(q) ||
-          g.developer.toLowerCase().includes(q) ||
-          g.tags.some((t) => t.toLowerCase().includes(q)),
+          g.developer.toLowerCase().includes(q),
       )
       .slice(0, 6);
-  }, [activeCatalog, searchQuery]);
+  }, [games, searchQuery]);
 
-  const handleSignIn = async () => {
-    try {
-      const loggedIn = await signInWithGoogle();
+  const handleOwnerLogin = async () => {
+    const res = await signInAsOwner();
+    if (res.ok) {
       pushNotification({
-        title: loggedIn.emailVerified && loggedIn.email === ADMIN_EMAIL ? 'Admin Unlocked' : 'Signed In',
-        message: `Welcome, ${loggedIn.displayName || loggedIn.email}!`,
+        title: 'Owner Unlocked',
+        message: 'You now have permission to add, edit, and delete apps.',
       });
-    } catch {
+    } else if (res.reason === 'unauthorized') {
       pushNotification({
-        title: 'Sign-In Cancelled',
-        message: 'Google Sign-In did not complete.',
+        title: 'Access Denied',
+        message: 'Only the store owner account can log in and manage apps.',
       });
     }
   };
 
-  const handleOpenUpload = async () => {
-    if (!isAdmin) {
-      try {
-        const loggedIn = await signInWithGoogle();
-        if (!loggedIn.emailVerified || loggedIn.email !== ADMIN_EMAIL) {
-          pushNotification({
-            title: 'Admin Access Required',
-            message: 'Only the store admin can upload or edit games.',
-          });
-          return;
-        }
-      } catch {
-        return;
-      }
-    }
+  const handleOwnerLogout = async () => {
+    await signOutOwner();
+    setUploadModalOpen(false);
     setEditingGame(null);
-    setUploadModalOpen(true);
-  };
-
-  const handleSeedStarter = async () => {
-    if (!user || !isAdmin) return;
-    setSeeding(true);
-    try {
-      const batch = writeBatch(db);
-      for (const item of STARTER_GAMES) {
-        const ref = doc(collection(db, 'games'));
-        batch.set(ref, {
-          ownerId: user.uid,
-          title: item.title,
-          developer: item.developer,
-          category: item.category,
-          version: item.version,
-          platform: item.platform,
-          rating: item.rating,
-          tags: item.tags,
-          description: item.description,
-          features: item.features,
-          guide: item.guide,
-          changelog: item.changelog,
-          coverUrl: item.coverUrl,
-          screenshots: item.screenshots,
-          downloadUrl: item.downloadUrl,
-          fileSize: item.fileSize,
-          fileName: item.fileName,
-          downloads: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
-      await loadGames();
-      pushNotification({
-        title: 'Starter Games Saved',
-        message: 'Your starter catalog is now stored in Firestore.',
-      });
-    } catch (err) {
-      pushNotification({
-        title: 'Could Not Save Starter Games',
-        message: formatFriendlyFirestoreError(err),
-      });
-    } finally {
-      setSeeding(false);
-    }
-  };
-
-  const handleSaveGame = async (payload: SaveGamePayload, existingId: string | null) => {
-    if (!user || !isAdmin) {
-      throw new Error('Admin sign-in is required.');
-    }
-
-    if (existingId) {
-      await updateDoc(doc(db, 'games', existingId), {
-        ...payload,
-        updatedAt: serverTimestamp(),
-      });
-      pushNotification({
-        title: 'Game Updated',
-        message: `${payload.title} has been updated.`,
-        iconUrl: payload.coverUrl,
-      });
-    } else {
-      await addDoc(collection(db, 'games'), {
-        ...payload,
-        ownerId: user.uid,
-        downloads: 0,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      pushNotification({
-        title: 'New Game Published',
-        message: `${payload.title} is now live on AS Games Store.`,
-        iconUrl: payload.coverUrl,
-      });
-    }
-    await loadGames();
-    setDetailsGame(null);
-  };
-
-  const handleDeleteGame = async (gameId: string) => {
-    if (!isAdmin) return;
-    try {
-      await deleteDoc(doc(db, 'games', gameId));
-      setGames((prev) => prev.filter((g) => g.id !== gameId));
-      setDetailsGame(null);
-      pushNotification({
-        title: 'Game Removed',
-        message: 'The listing has been deleted from the store.',
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `games/${gameId}`);
-    }
-  };
-
-  const handleDownloadGame = async (game: GameItem) => {
     pushNotification({
-      title: `Downloading ${game.title}`,
-      message: game.fileSize ? `Preparing ${game.fileSize} package...` : 'Opening download link...',
+      title: 'Signed Out',
+      message: 'Owner editing controls are now locked.',
+    });
+  };
+
+  const handleSaveGame = (payload: SaveGamePayload, existingId: string | null) => {
+    if (!isOwner) {
+      throw new Error('Owner login is required to add or edit apps.');
+    }
+
+    const nextGames: GameItem[] = existingId
+      ? games.map((g) => (g.id === existingId ? { ...g, ...payload } : g))
+      : [
+          {
+            id: `app-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            ...payload,
+            downloads: 0,
+            createdAt: Date.now(),
+          },
+          ...games,
+        ];
+
+    saveStoredGames(nextGames);
+    setGames(nextGames);
+    setDetailsGame(null);
+
+    pushNotification({
+      title: existingId ? 'App Updated' : 'App Added',
+      message: `${payload.title} is now in AS Games Store.`,
+      iconUrl: payload.coverUrl,
+    });
+  };
+
+  const handleDeleteGame = (gameId: string) => {
+    if (!isOwner) return;
+    const nextGames = games.filter((g) => g.id !== gameId);
+    saveStoredGames(nextGames);
+    setGames(nextGames);
+    setDetailsGame(null);
+    pushNotification({
+      title: 'App Removed',
+      message: 'The listing has been deleted.',
+    });
+  };
+
+  const handleDownloadGame = (game: GameItem) => {
+    const linkInfo = validateDownloadLink(game.downloadUrl);
+    if (!linkInfo.valid) {
+      pushNotification({
+        title: 'Link Unavailable',
+        message: linkInfo.error || 'No valid link has been added for this app yet.',
+      });
+      return;
+    }
+
+    pushNotification({
+      title: linkInfo.isDirectApk ? `Downloading ${game.title} APK` : `Opening ${game.title}`,
+      message: linkInfo.isDirectApk
+        ? `Starting direct APK download from ${linkInfo.host}...`
+        : `Opening ${linkInfo.host}...`,
       iconUrl: game.coverUrl,
       showProgress: true,
     });
 
-    if (!game.isStarter) {
-      try {
-        await updateDoc(doc(db, 'games', game.id), {
-          downloads: increment(1),
-        });
-        setGames((prev) =>
-          prev.map((item) =>
-            item.id === game.id ? { ...item, downloads: item.downloads + 1 } : item,
-          ),
-        );
-        setDetailsGame((prev) =>
-          prev && prev.id === game.id ? { ...prev, downloads: prev.downloads + 1 } : prev,
-        );
-      } catch (err) {
-        console.error('Download count update failed:', err);
-      }
+    const nextGames = games.map((item) =>
+      item.id === game.id ? { ...item, downloads: item.downloads + 1 } : item,
+    );
+    try {
+      saveStoredGames(nextGames);
+      setGames(nextGames);
+      setDetailsGame((prev) =>
+        prev && prev.id === game.id ? { ...prev, downloads: prev.downloads + 1 } : prev,
+      );
+    } catch {
+      // Non-fatal if storage is full during counter increment.
     }
 
-    const safeUrl = /^https?:\/\//i.test(game.downloadUrl || '') ? game.downloadUrl : '';
-    if (safeUrl) {
-      const a = document.createElement('a');
-      a.href = safeUrl;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } else {
-      pushNotification({
-        title: 'Link Unavailable',
-        message: 'No download URL has been added for this game yet.',
-      });
+    const a = document.createElement('a');
+    a.href = linkInfo.normalizedUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    if (linkInfo.isDirectApk && linkInfo.fileName) {
+      a.download = linkInfo.fileName;
     }
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   };
 
   return (
@@ -369,7 +284,10 @@ function AsGamesStore() {
           </div>
 
           {/* Search Bar with Autocomplete */}
-          <div ref={searchBoxRef} className="relative flex-1 max-w-[440px] min-w-[220px] order-3 md:order-2 basis-full md:basis-auto">
+          <div
+            ref={searchBoxRef}
+            className="relative flex-1 max-w-[440px] min-w-[220px] order-3 md:order-2 basis-full md:basis-auto"
+          >
             <Search className="w-4 h-4 text-as-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               ref={searchInputRef}
@@ -382,8 +300,8 @@ function AsGamesStore() {
                 setSearchQuery(e.target.value);
                 setSuggestionsOpen(e.target.value.trim().length > 0);
               }}
-              placeholder="Search games, developers, tags... (Press /)"
-              aria-label="Search games"
+              placeholder="Search apps or developers... (Press /)"
+              aria-label="Search apps"
               className="w-full py-2.5 pl-10 pr-10 rounded-xl bg-as-input border border-as-border text-sm text-white placeholder:text-as-muted focus:border-as-accent focus:shadow-[0_0_0_3px_rgba(99,102,241,0.22)] transition-all"
             />
             {searchQuery && (
@@ -417,16 +335,13 @@ function AsGamesStore() {
                       <GameCover
                         src={item.coverUrl}
                         alt={item.title}
-                        category={item.category}
                         compact
                         className="w-full h-full"
                       />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold text-white truncate">{item.title}</p>
-                      <p className="text-xs text-as-muted truncate">
-                        {item.developer} · {item.category}
-                      </p>
+                      <p className="text-xs text-as-muted truncate">{item.developer}</p>
                     </div>
                   </button>
                 ))}
@@ -435,8 +350,7 @@ function AsGamesStore() {
           </div>
 
           {/* Right Actions */}
-          <div className="flex items-center gap-2.5 order-2 md:order-3 flex-wrap shrink-0">
-            {/* Notifications */}
+          <div className="flex items-center gap-2.5 order-2 md:order-3 shrink-0">
             <div ref={notifRef} className="relative">
               <button
                 type="button"
@@ -488,35 +402,40 @@ function AsGamesStore() {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={handleOpenUpload}
-              className="px-3.5 py-2.5 rounded-xl bg-as-accent hover:bg-as-accent-hover text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Upload Game</span>
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingGame(null);
+                  setUploadModalOpen(true);
+                }}
+                className="px-3.5 py-2.5 rounded-xl bg-as-accent hover:bg-as-accent-hover text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add App</span>
+              </button>
+            )}
 
-            {user ? (
+            {isOwner && ownerUser ? (
               <div className="flex items-center gap-2 bg-as-input border border-as-border rounded-full pl-1.5 pr-2.5 py-1">
-                {user.photoURL ? (
+                {ownerUser.photoURL ? (
                   <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'User'}
+                    src={ownerUser.photoURL}
+                    alt={ownerUser.displayName || 'Owner'}
                     referrerPolicy="no-referrer"
                     className="w-7 h-7 rounded-full object-cover"
                   />
                 ) : (
                   <div className="w-7 h-7 rounded-full bg-as-accent text-white text-xs font-bold flex items-center justify-center">
-                    {(user.displayName || user.email || 'U')[0].toUpperCase()}
+                    {(ownerUser.displayName || ownerUser.email || 'O')[0].toUpperCase()}
                   </div>
                 )}
                 <span className="text-xs font-medium text-white max-w-[96px] truncate hidden sm:inline">
-                  {user.displayName || user.email}
+                  {ownerUser.displayName || 'Owner'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => signOut()}
+                  onClick={handleOwnerLogout}
                   aria-label="Logout"
                   className="p-1 rounded-full text-as-muted hover:text-white transition-colors cursor-pointer"
                 >
@@ -526,10 +445,11 @@ function AsGamesStore() {
             ) : (
               <button
                 type="button"
-                onClick={handleSignIn}
-                className="px-3.5 py-2.5 rounded-xl border border-as-border hover:bg-as-input text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                onClick={handleOwnerLogin}
+                className="px-3.5 py-2.5 rounded-xl border border-as-border hover:bg-as-input text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                Sign in with Google
+                <LogIn className="w-4 h-4" />
+                <span>Owner Login</span>
               </button>
             )}
           </div>
@@ -547,144 +467,130 @@ function AsGamesStore() {
                 Welcome to AS Games Store
               </h1>
               <p className="text-sm sm:text-base text-slate-300 max-w-[600px]">
-                Explore detailed game guides, reviews, screenshots, and download your favorite games with instant download notifications.
+                Add your favorite apps and games with a photo, description, developer name, and direct App Store or APK link—saved right on your device.
               </p>
             </div>
           </div>
-
-          {isAdmin && (
+          {isOwner && (
             <div className="px-4 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap">
               <LockOpen className="w-4 h-4" />
-              <span>Admin Mode Unlocked</span>
+              <span>Owner Access Unlocked</span>
             </div>
           )}
         </section>
 
-        {/* Admin starter seed banner */}
-        {isAdmin && isShowingStarter && (
-          <div className="mb-5 rounded-xl bg-as-card border border-as-border px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-as-muted">
-              Showing starter preview games. Save them to Firestore to edit or delete them anytime.
-            </p>
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={handleSeedStarter}
-              className="px-4 py-2 rounded-lg bg-as-accent hover:bg-as-accent-hover disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
-            >
-              {seeding ? 'Saving...' : 'Save Starter Games to Cloud'}
-            </button>
-          </div>
-        )}
-
-        {/* Categories Bar */}
-        <div className="flex gap-2.5 overflow-x-auto pb-3 mb-5">
-          {(['All', ...GAME_CATEGORIES] as const).map((cat) => {
-            const active = selectedCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-as-accent text-white border-as-accent'
-                    : 'bg-as-card text-as-muted border-as-border hover:bg-as-accent hover:text-white hover:border-as-accent'
-                }`}
-              >
-                {cat === 'All' ? 'All Games' : cat}
-              </button>
-            );
-          })}
-        </div>
-
         {/* Search Status Bar */}
-        {(searchQuery.trim() || selectedCategory !== 'All') && (
+        {searchQuery.trim() && (
           <div className="mb-4 px-4 py-2.5 rounded-xl bg-as-card border border-as-border flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-as-muted">
             <span className="tabular-nums">
-              Showing {filteredGames.length} {filteredGames.length === 1 ? 'game' : 'games'}
-              {selectedCategory !== 'All' ? ` in ${selectedCategory}` : ''}
-              {searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ''}
+              Showing {filteredGames.length} {filteredGames.length === 1 ? 'app' : 'apps'} matching &quot;{searchQuery.trim()}&quot;
             </span>
             <button
               type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedCategory('All');
-              }}
+              onClick={() => setSearchQuery('')}
               className="text-as-accent font-semibold hover:underline cursor-pointer"
             >
-              Clear Filters
+              Clear Search
             </button>
           </div>
         )}
 
-        {/* Games Grid */}
-        {loading ? (
-          <div className="rounded-2xl border border-dashed border-as-border bg-as-card py-14 flex items-center justify-center gap-2 text-sm text-as-muted">
-            <Loader2 className="w-4 h-4 animate-spin text-as-accent" />
-            <span>Loading games...</span>
-          </div>
-        ) : filteredGames.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-as-border bg-as-card py-14 px-5 text-center text-sm text-as-muted">
-            No games match your current search or category filter.
+        {/* Apps Grid */}
+        {filteredGames.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-as-border bg-as-card py-14 px-5 text-center">
+            <p className="text-sm text-as-muted mb-4">
+              {searchQuery.trim()
+                ? 'No apps match your search.'
+                : 'No apps added yet.'}
+            </p>
+            {!searchQuery.trim() && isOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingGame(null);
+                  setUploadModalOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-as-accent hover:bg-as-accent-hover text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Your First App</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-            {filteredGames.map((game) => (
-              <article
-                key={game.id}
-                onClick={() => setDetailsGame(game)}
-                className="rounded-2xl bg-as-card border border-as-border overflow-hidden flex flex-col cursor-pointer transition-all hover:-translate-y-1 hover:border-as-accent"
-              >
-                <GameCover
-                  src={game.coverUrl}
-                  alt={game.title}
-                  category={game.category}
-                  className="w-full h-[165px]"
-                />
-                <div className="p-4 flex-1 flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-base font-bold text-white leading-snug mb-0.5 truncate">
-                      {game.title}
-                    </h3>
-                    <p className="text-xs text-as-muted mb-2.5 truncate">{game.developer}</p>
-                    {game.description && game.description.trim() !== game.title.trim() && (
-                      <p className="text-xs text-as-muted line-clamp-2 mb-3 leading-relaxed">
-                        {game.description}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between gap-2 pt-2.5 mb-2.5 border-t border-as-border text-xs text-as-muted">
-                      <span className="px-2 py-0.5 rounded-md bg-as-accent/20 text-indigo-300 font-semibold text-[11px]">
-                        {game.category}
-                      </span>
-                      <span className="tabular-nums truncate">
-                        {game.version} · {game.downloads} DL
-                      </span>
+            {filteredGames.map((game) => {
+              const linkInfo = validateDownloadLink(game.downloadUrl);
+              return (
+                <article
+                  key={game.id}
+                  onClick={() => setDetailsGame(game)}
+                  className="rounded-2xl bg-as-card border border-as-border overflow-hidden flex flex-col cursor-pointer transition-all hover:-translate-y-1 hover:border-as-accent"
+                >
+                  <GameCover
+                    src={game.coverUrl}
+                    alt={game.title}
+                    className="w-full h-[165px]"
+                  />
+                  <div className="p-4 flex-1 flex flex-col justify-between">
+                    <div>
+                      <h3 className="text-base font-bold text-white leading-snug mb-0.5 truncate">
+                        {game.title}
+                      </h3>
+                      <p className="text-xs text-as-muted mb-2.5 truncate">{game.developer}</p>
+                      {game.description && (
+                        <p className="text-xs text-as-muted line-clamp-2 mb-3 leading-relaxed">
+                          {game.description}
+                        </p>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDownloadGame(game);
-                      }}
-                      className="w-full py-2 rounded-xl bg-as-success hover:bg-as-success-hover text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download {game.fileSize ? `(${game.fileSize})` : ''}</span>
-                    </button>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 pt-2.5 mb-2.5 border-t border-as-border text-xs text-as-muted">
+                        {linkInfo.isDirectApk ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold text-[11px]">
+                            <PackageCheck className="w-3 h-3" />
+                            <span>Direct APK</span>
+                          </span>
+                        ) : (
+                          <span className="truncate text-[11px]">{linkInfo.host || 'App link'}</span>
+                        )}
+                        <span className="tabular-nums shrink-0">{game.downloads} DL</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!linkInfo.valid}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDownloadGame(game);
+                        }}
+                        className="w-full py-2 rounded-xl bg-as-success hover:bg-as-success-hover disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        {linkInfo.kind === 'external' ? (
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {!linkInfo.valid
+                            ? 'Link Unavailable'
+                            : linkInfo.isDirectApk
+                              ? 'Download APK'
+                              : linkInfo.kind === 'direct_file'
+                                ? `Download ${linkInfo.extension}`
+                                : 'Open Store Link'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </main>
 
-      {/* Floating Download Toast Notifications */}
+      {/* Floating Toast Notifications */}
       <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-3 max-w-[360px] w-[calc(100%-40px)] pointer-events-none">
         {toasts.map((toast) => (
           <div
@@ -719,10 +625,11 @@ function AsGamesStore() {
       {/* Modals */}
       <GameDetailsModal
         game={detailsGame}
-        isAdmin={isAdmin}
+        isOwner={isOwner}
         onClose={() => setDetailsGame(null)}
         onDownload={handleDownloadGame}
         onEdit={(game) => {
+          if (!isOwner) return;
           setDetailsGame(null);
           setEditingGame(game);
           setUploadModalOpen(true);
@@ -731,7 +638,7 @@ function AsGamesStore() {
       />
 
       <UploadGameModal
-        open={uploadModalOpen}
+        open={uploadModalOpen && isOwner}
         editingGame={editingGame}
         onClose={() => {
           setUploadModalOpen(false);

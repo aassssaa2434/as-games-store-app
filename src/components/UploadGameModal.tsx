@@ -1,207 +1,211 @@
-import { useEffect, useState } from 'react';
-import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
-import { Loader2, Upload, X } from 'lucide-react';
-import { storage } from '../lib/firebase';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  GAME_CONSTRAINTS,
-  type AgeRating,
-  type GameCategory,
-  type GameItem,
-} from '../types';
+  AlertCircle,
+  CheckCircle2,
+  ImagePlus,
+  Loader2,
+  PackageCheck,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { validateDownloadLink } from '../lib/downloadLinks';
+import { isSafeImageSrc } from './GameCover';
+import { GAME_CONSTRAINTS, type GameItem } from '../types';
 
 export interface SaveGamePayload {
   title: string;
   developer: string;
-  category: GameCategory;
-  version: string;
-  platform: string;
-  rating: AgeRating;
-  tags: string[];
   description: string;
-  features: string;
-  guide: string;
-  changelog: string;
   coverUrl: string;
-  screenshots: string[];
   downloadUrl: string;
-  fileSize: string;
-  fileName: string;
 }
 
 interface UploadGameModalProps {
   open: boolean;
   editingGame: GameItem | null;
   onClose: () => void;
-  onSave: (payload: SaveGamePayload, existingId: string | null) => Promise<void>;
+  onSave: (payload: SaveGamePayload, existingId: string | null) => void;
 }
 
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '';
-  const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), sizes.length - 1);
-  return `${(bytes / Math.pow(1024, i)).toFixed(2)} ${sizes[i]}`;
-}
-
-function normalizeUrl(raw: string): string {
+function normalizeImageUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed)) return trimmed;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(trimmed)) return `https://${trimmed}`;
   return '';
 }
 
-function uploadFileToStorage(
-  file: File,
-  folder: string,
-  onProgress: (pct: number) => void,
-): Promise<string> {
+function compressImageFile(file: File, maxDimension = 640, quality = 0.78): Promise<string> {
   return new Promise((resolve, reject) => {
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '_');
-    const storageRef = ref(storage, `${folder}/${Date.now()}_${safeName}`);
-    const task = uploadBytesResumable(storageRef, file);
-    task.on(
-      'state_changed',
-      (snap) => {
-        const pct =
-          snap.totalBytes > 0 ? Math.round((snap.bytesTransferred / snap.totalBytes) * 100) : 0;
-        onProgress(pct);
-      },
-      (error) => reject(error),
-      async () => {
-        try {
-          const url = await getDownloadURL(task.snapshot.ref);
-          resolve(url);
-        } catch (err) {
-          reject(err);
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Please select a valid image file (JPG, PNG, WebP, or GIF).'));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected photo.'));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const img = new Image();
+      img.onerror = () => reject(new Error('Could not load the selected photo.'));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          if (width >= height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
         }
-      },
-    );
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, width);
+        canvas.height = Math.max(1, height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL('image/jpeg', quality);
+        resolve(compressed);
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
   });
 }
 
 export function UploadGameModal({ open, editingGame, onClose, onSave }: UploadGameModalProps) {
   const [title, setTitle] = useState('');
   const [developer, setDeveloper] = useState('');
-  const [coverUrl, setCoverUrl] = useState('');
+  const [description, setDescription] = useState('');
+  const [photoDataUrl, setPhotoDataUrl] = useState('');
+  const [photoLink, setPhotoLink] = useState('');
   const [downloadUrl, setDownloadUrl] = useState('');
 
-  const [coverFile, setCoverFile] = useState<File | null>(null);
-  const [gameFile, setGameFile] = useState<File | null>(null);
-
-  const [submitting, setSubmitting] = useState(false);
-  const [progressText, setProgressText] = useState('');
-  const [progressPct, setProgressPct] = useState(0);
+  const [processingPhoto, setProcessingPhoto] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
-    setProgressText('');
-    setProgressPct(0);
-    setCoverFile(null);
-    setGameFile(null);
+    setProcessingPhoto(false);
 
     if (editingGame) {
       setTitle(editingGame.title);
       setDeveloper(editingGame.developer);
-      setCoverUrl(editingGame.coverUrl);
+      setDescription(editingGame.description);
+      if (editingGame.coverUrl.startsWith('data:image/')) {
+        setPhotoDataUrl(editingGame.coverUrl);
+        setPhotoLink('');
+      } else {
+        setPhotoDataUrl('');
+        setPhotoLink(editingGame.coverUrl);
+      }
       setDownloadUrl(editingGame.downloadUrl);
     } else {
       setTitle('');
       setDeveloper('');
-      setCoverUrl('');
+      setDescription('');
+      setPhotoDataUrl('');
+      setPhotoLink('');
       setDownloadUrl('');
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
   }, [open, editingGame]);
 
+  const previewPhotoSrc = useMemo(() => {
+    if (photoDataUrl) return isSafeImageSrc(photoDataUrl);
+    return isSafeImageSrc(normalizeImageUrl(photoLink));
+  }, [photoDataUrl, photoLink]);
+
+  const downloadLinkStatus = useMemo(() => {
+    if (!downloadUrl.trim()) return null;
+    return validateDownloadLink(downloadUrl);
+  }, [downloadUrl]);
+
   if (!open) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    setProcessingPhoto(true);
+    try {
+      const compressed = await compressImageFile(file);
+      setPhotoDataUrl(compressed);
+      setPhotoLink('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to process photo.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    } finally {
+      setProcessingPhoto(false);
+    }
+  };
+
+  const clearPhoto = () => {
+    setPhotoDataUrl('');
+    setPhotoLink('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
     const cleanTitle = title.trim().slice(0, GAME_CONSTRAINTS.title.max);
     const cleanDev = developer.trim().slice(0, GAME_CONSTRAINTS.developer.max);
+    const cleanDesc = description.trim().slice(0, GAME_CONSTRAINTS.description.max);
 
-    if (!cleanTitle || !cleanDev) {
-      setErrorMsg('Please enter the app name and developer name.');
+    if (!cleanTitle || !cleanDev || !cleanDesc) {
+      setErrorMsg('Please enter the app name, developer name, and description.');
       return;
     }
 
-    setSubmitting(true);
+    let finalCoverUrl = '';
+    if (photoDataUrl) {
+      finalCoverUrl = photoDataUrl;
+    } else if (photoLink.trim()) {
+      const normalized = normalizeImageUrl(photoLink);
+      if (!normalized || !isSafeImageSrc(normalized)) {
+        setErrorMsg('Photo link must be a valid http:// or https:// image URL.');
+        return;
+      }
+      finalCoverUrl = normalized.slice(0, GAME_CONSTRAINTS.urlMaxLen);
+    }
+
+    const validation = validateDownloadLink(downloadUrl);
+    if (!validation.valid) {
+      setErrorMsg(validation.error || 'Please enter a valid app store or download link.');
+      return;
+    }
+
     try {
-      let finalCoverUrl = normalizeUrl(coverUrl);
-      if (coverFile) {
-        setProgressText('Uploading image...');
-        setProgressPct(10);
-        try {
-          finalCoverUrl = await uploadFileToStorage(coverFile, 'covers', (pct) => {
-            setProgressPct(pct);
-          });
-        } catch {
-          throw new Error(
-            'Image upload failed (Firebase Storage rules may not be enabled yet). Paste an HTTPS image link instead.',
-          );
-        }
-      } else if (coverUrl.trim() && !finalCoverUrl) {
-        throw new Error('Image URL must start with http:// or https://');
-      }
-
-      let finalDownloadUrl = normalizeUrl(downloadUrl);
-      let finalFileSize = editingGame?.fileSize ?? '';
-      let finalFileName = editingGame?.fileName ?? '';
-
-      if (gameFile) {
-        setProgressText(`Uploading ${gameFile.name}...`);
-        try {
-          finalDownloadUrl = await uploadFileToStorage(gameFile, 'files', (pct) => {
-            setProgressPct(pct);
-          });
-          finalFileSize = formatBytes(gameFile.size);
-          finalFileName = gameFile.name.slice(0, GAME_CONSTRAINTS.fileNameMaxLen);
-        } catch {
-          throw new Error(
-            'File upload failed (Firebase Storage rules may not be enabled yet). Paste a download link instead.',
-          );
-        }
-      } else if (downloadUrl.trim() && !finalDownloadUrl) {
-        throw new Error('Download link must start with http:// or https://');
-      }
-
-      if (!finalDownloadUrl) {
-        throw new Error('Please upload an app file or enter a download link.');
-      }
-
-      setProgressText('Saving to AS Games Store...');
-      setProgressPct(100);
-
-      await onSave(
+      onSave(
         {
           title: cleanTitle,
           developer: cleanDev,
-          category: editingGame?.category ?? 'Other',
-          version: editingGame?.version ?? 'v1.0',
-          platform: editingGame?.platform ?? '',
-          rating: editingGame?.rating ?? 'Everyone',
-          tags: editingGame?.tags ?? [],
-          description: editingGame?.description || cleanTitle,
-          features: editingGame?.features ?? '',
-          guide: editingGame?.guide ?? '',
-          changelog: editingGame?.changelog ?? '',
-          coverUrl: finalCoverUrl.slice(0, GAME_CONSTRAINTS.urlMaxLen),
-          screenshots: editingGame?.screenshots ?? [],
-          downloadUrl: finalDownloadUrl.slice(0, GAME_CONSTRAINTS.urlMaxLen),
-          fileSize: finalFileSize || 'Link',
-          fileName: finalFileName,
+          description: cleanDesc,
+          coverUrl: finalCoverUrl,
+          downloadUrl: validation.normalizedUrl,
         },
-        editingGame && !editingGame.isStarter ? editingGame.id : null,
+        editingGame ? editingGame.id : null,
       );
-
       onClose();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to save app.');
-    } finally {
-      setSubmitting(false);
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Could not save app locally. Try using a smaller photo or an image link.',
+      );
     }
   };
 
@@ -212,19 +216,19 @@ export function UploadGameModal({ open, editingGame, onClose, onSave }: UploadGa
       aria-labelledby="upload-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !submitting) onClose();
+        if (e.target === e.currentTarget && !processingPhoto) onClose();
       }}
     >
-      <div className="w-full max-w-[460px] max-h-[90vh] overflow-y-auto rounded-2xl bg-as-card border border-as-border p-6 relative">
+      <div className="w-full max-w-[480px] max-h-[90vh] overflow-y-auto rounded-2xl bg-as-card border border-as-border p-6 relative">
         <div className="flex items-center justify-between pb-3 mb-5 border-b border-as-border">
           <h3 id="upload-modal-title" className="text-lg font-bold text-white">
-            {editingGame && !editingGame.isStarter ? 'Edit App' : 'Upload App / Game'}
+            {editingGame ? 'Edit App' : 'Add App'}
           </h3>
           <button
             type="button"
-            disabled={submitting}
+            disabled={processingPhoto}
             onClick={onClose}
-            aria-label="Close upload modal"
+            aria-label="Close modal"
             className="p-1.5 rounded-lg text-as-muted hover:text-white hover:bg-as-input transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -232,9 +236,69 @@ export function UploadGameModal({ open, editingGame, onClose, onSave }: UploadGa
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* 1. Photo */}
+          <div>
+            <label htmlFor="g-cover-url" className="block text-xs font-semibold text-as-muted mb-1.5">
+              Photo
+            </label>
+            <div className="flex items-start gap-3">
+              <div className="w-16 h-16 rounded-xl overflow-hidden border border-as-border bg-as-input shrink-0 flex items-center justify-center">
+                {processingPhoto ? (
+                  <Loader2 className="w-5 h-5 animate-spin text-as-accent" />
+                ) : previewPhotoSrc ? (
+                  <img
+                    src={previewPhotoSrc}
+                    alt="App preview"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <ImagePlus className="w-6 h-6 text-slate-500" />
+                )}
+              </div>
+              <div className="flex-1 min-w-0 space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoChange}
+                    aria-label="Choose photo from device"
+                    className="w-full p-2 rounded-xl bg-as-input border border-dashed border-as-border text-xs text-as-muted cursor-pointer file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-as-accent/20 file:text-indigo-200 file:text-xs file:font-semibold hover:file:bg-as-accent/30"
+                  />
+                  {(photoDataUrl || photoLink) && (
+                    <button
+                      type="button"
+                      onClick={clearPhoto}
+                      aria-label="Remove photo"
+                      className="p-2 rounded-xl bg-as-input border border-as-border text-as-muted hover:text-red-300 hover:border-red-500/40 transition-colors cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="g-cover-url"
+                  type="text"
+                  inputMode="url"
+                  maxLength={GAME_CONSTRAINTS.urlMaxLen}
+                  value={photoLink}
+                  onChange={(e) => {
+                    setPhotoLink(e.target.value);
+                    if (photoDataUrl) setPhotoDataUrl('');
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                  }}
+                  placeholder="Or paste photo URL (https://...)"
+                  className="w-full px-3.5 py-2 rounded-xl bg-as-input border border-as-border text-xs text-white placeholder:text-slate-500 focus:border-as-accent"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 2. App Name */}
           <div>
             <label htmlFor="g-title" className="block text-xs font-semibold text-as-muted mb-1.5">
-              App / Game Name *
+              App Name *
             </label>
             <input
               id="g-title"
@@ -243,11 +307,12 @@ export function UploadGameModal({ open, editingGame, onClose, onSave }: UploadGa
               maxLength={GAME_CONSTRAINTS.title.max}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Cyber Runner 3D"
+              placeholder="e.g. Escape from Playtime"
               className="w-full px-3.5 py-2.5 rounded-xl bg-as-input border border-as-border text-sm text-white placeholder:text-slate-500 focus:border-as-accent"
             />
           </div>
 
+          {/* 3. Developer Name */}
           <div>
             <label htmlFor="g-dev" className="block text-xs font-semibold text-as-muted mb-1.5">
               Developer Name *
@@ -259,84 +324,103 @@ export function UploadGameModal({ open, editingGame, onClose, onSave }: UploadGa
               maxLength={GAME_CONSTRAINTS.developer.max}
               value={developer}
               onChange={(e) => setDeveloper(e.target.value)}
-              placeholder="Studio or Developer Name"
+              placeholder="e.g. Mon1ka"
               className="w-full px-3.5 py-2.5 rounded-xl bg-as-input border border-as-border text-sm text-white placeholder:text-slate-500 focus:border-as-accent"
             />
           </div>
 
+          {/* 4. Description */}
           <div>
-            <label htmlFor="g-cover-url" className="block text-xs font-semibold text-as-muted mb-1.5">
-              Image (Upload or Paste Link)
+            <label htmlFor="g-desc" className="block text-xs font-semibold text-as-muted mb-1.5">
+              Description *
             </label>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)}
-              className="w-full p-2.5 rounded-xl bg-as-input border border-dashed border-as-border text-xs text-as-muted cursor-pointer mb-2"
-            />
-            <input
-              id="g-cover-url"
-              type="url"
-              maxLength={GAME_CONSTRAINTS.urlMaxLen}
-              value={coverUrl}
-              onChange={(e) => setCoverUrl(e.target.value)}
-              placeholder="Or paste image URL (https://...)"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-as-input border border-as-border text-sm text-white placeholder:text-slate-500 focus:border-as-accent"
+            <textarea
+              id="g-desc"
+              required
+              rows={3}
+              maxLength={GAME_CONSTRAINTS.description.max}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Write a short description about this app..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-as-input border border-as-border text-sm text-white placeholder:text-slate-500 focus:border-as-accent resize-y"
             />
           </div>
 
+          {/* 5. App Store / Download Link */}
           <div>
             <label htmlFor="g-download-url" className="block text-xs font-semibold text-as-muted mb-1.5">
-              Download File or App Link *
+              App Store Link *
             </label>
             <input
-              type="file"
-              onChange={(e) => setGameFile(e.target.files?.[0] ?? null)}
-              className="w-full p-2.5 rounded-xl bg-as-input border border-dashed border-as-border text-xs text-as-muted cursor-pointer mb-2"
-            />
-            <input
               id="g-download-url"
-              type="url"
+              type="text"
+              inputMode="url"
+              required
               maxLength={GAME_CONSTRAINTS.urlMaxLen}
               value={downloadUrl}
               onChange={(e) => setDownloadUrl(e.target.value)}
-              placeholder="Or paste download / app link (https://...)"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-as-input border border-as-border text-sm text-white placeholder:text-slate-500 focus:border-as-accent"
+              placeholder="https://play.google.com/... or direct .apk link"
+              aria-invalid={Boolean(downloadLinkStatus && !downloadLinkStatus.valid)}
+              className={`w-full px-3.5 py-2.5 rounded-xl bg-as-input border text-sm text-white placeholder:text-slate-500 transition-colors ${
+                downloadLinkStatus && !downloadLinkStatus.valid
+                  ? 'border-red-500/70 focus:border-red-400'
+                  : downloadLinkStatus?.isDirectApk
+                    ? 'border-emerald-500/60 focus:border-emerald-400'
+                    : 'border-as-border focus:border-as-accent'
+              }`}
             />
+            {downloadLinkStatus &&
+              (downloadLinkStatus.valid ? (
+                <p
+                  className={`mt-1.5 flex items-center gap-1.5 text-[11px] font-medium ${
+                    downloadLinkStatus.isDirectApk
+                      ? 'text-emerald-300'
+                      : downloadLinkStatus.kind === 'direct_file'
+                        ? 'text-indigo-300'
+                        : 'text-as-muted'
+                  }`}
+                >
+                  {downloadLinkStatus.isDirectApk ? (
+                    <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {downloadLinkStatus.isDirectApk
+                      ? `Direct APK download link verified (${downloadLinkStatus.host})`
+                      : downloadLinkStatus.kind === 'direct_file'
+                        ? `Direct ${downloadLinkStatus.extension} file link verified (${downloadLinkStatus.host})`
+                        : `Valid app store link (${downloadLinkStatus.host})`}
+                  </span>
+                </p>
+              ) : (
+                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-red-300">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{downloadLinkStatus.error}</span>
+                </p>
+              ))}
           </div>
 
-          {submitting && (
-            <div className="rounded-xl bg-as-input border border-as-border p-3.5">
-              <div className="text-xs text-neutral-200 flex items-center justify-between">
-                <span>{progressText || 'Saving...'}</span>
-                <span className="tabular-nums">{progressPct}%</span>
-              </div>
-              <div className="w-full h-2.5 rounded bg-[#0f172a] overflow-hidden mt-2">
-                <div
-                  className="h-full bg-as-success transition-all duration-200"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-            </div>
-          )}
-
           {errorMsg && (
-            <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+            <p
+              role="alert"
+              className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200"
+            >
               {errorMsg}
             </p>
           )}
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={processingPhoto}
             className="w-full py-3 rounded-xl bg-as-success hover:bg-as-success-hover disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
-            {submitting ? (
+            {processingPhoto ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <Upload className="w-4 h-4" />
             )}
-            <span>{editingGame && !editingGame.isStarter ? 'Save Changes' : 'Publish to Store'}</span>
+            <span>{editingGame ? 'Save Changes' : 'Add to Store'}</span>
           </button>
         </form>
       </div>
