@@ -39,6 +39,13 @@ service cloud.firestore {
         (url == '' || url.matches('^https?://.*'));
     }
 
+    function isSafeCoverUrl(url) {
+      return url is string && (
+        isSafeOptionalUrl(url) ||
+        (url.size() <= 60000 && url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
     function isValidTags(tags) {
       return tags is list &&
         tags.size() <= 12 &&
@@ -81,7 +88,7 @@ service cloud.firestore {
         data.guide.size() <= 2000 &&
         data.changelog is string &&
         data.changelog.size() <= 2000 &&
-        isSafeOptionalUrl(data.coverUrl) &&
+        isSafeCoverUrl(data.coverUrl) &&
         isValidScreenshots(data.screenshots) &&
         isSafeOptionalUrl(data.downloadUrl) &&
         data.fileSize is string &&

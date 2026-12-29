@@ -18,7 +18,7 @@ interface GameDetailsModalProps {
   onClose: () => void;
   onDownload: (game: GameItem) => void;
   onEdit: (game: GameItem) => void;
-  onDelete: (gameId: string) => void;
+  onDelete: (gameId: string) => Promise<void>;
 }
 
 export function GameDetailsModal({
@@ -30,10 +30,23 @@ export function GameDetailsModal({
   onDelete,
 }: GameDetailsModalProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   if (!game) return null;
 
-  const linkInfo = validateDownloadLink(game.downloadUrl);
+  const linkInfo = validateDownloadLink(game.downloadUrl, game.fileName);
+  const hasUniqueDesc =
+    Boolean(game.description) && game.description.trim() !== game.title.trim();
+
+  const handleConfirmDelete = async () => {
+    setDeleting(true);
+    try {
+      await onDelete(game.id);
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div
@@ -48,9 +61,9 @@ export function GameDetailsModal({
         }
       }}
     >
-      <div className="w-full max-w-[600px] max-h-[90vh] overflow-y-auto rounded-2xl bg-as-card border border-as-border p-6 relative">
+      <div className="w-full max-w-[560px] max-h-[90vh] overflow-y-auto rounded-2xl bg-as-card border border-as-border p-6 relative">
         <div className="flex items-center justify-between pb-3 mb-5 border-b border-as-border">
-          <h3 className="text-lg font-bold text-white">App Details</h3>
+          <h3 className="text-lg font-bold text-white">Game Details</h3>
           <button
             type="button"
             onClick={() => {
@@ -64,14 +77,14 @@ export function GameDetailsModal({
           </button>
         </div>
 
-        {/* Header */}
+        {/* Square 310x310-friendly Header */}
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 mb-5">
-          <div className="w-[92px] h-[92px] rounded-2xl overflow-hidden border border-as-border shrink-0">
+          <div className="w-[104px] h-[104px] rounded-2xl overflow-hidden border border-as-border shrink-0">
             <GameCover
               src={game.coverUrl}
               alt={game.title}
               compact
-              className="w-full h-full"
+              className="w-full h-full aspect-square"
             />
           </div>
           <div className="min-w-0 flex-1">
@@ -87,14 +100,17 @@ export function GameDetailsModal({
                 </span>
               )}
               <span className="text-as-muted tabular-nums">
-                {game.downloads} {game.downloads === 1 ? 'visit' : 'visits'}
+                {game.downloads} {game.downloads === 1 ? 'download' : 'downloads'}
               </span>
+              {game.isStarter && (
+                <span className="text-amber-300">· Preview item</span>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Description */}
-        {game.description && (
+        {/* Description (only shown if meaningful) */}
+        {hasUniqueDesc && (
           <div className="bg-as-input rounded-xl p-4 mb-5">
             <h4 className="text-xs font-bold text-indigo-300 mb-2">Description</h4>
             <p className="text-sm text-neutral-200 whitespace-pre-line leading-relaxed">
@@ -145,7 +161,7 @@ export function GameDetailsModal({
         )}
 
         {/* Owner Edit / Delete Actions */}
-        {isOwner && (
+        {isOwner && !game.isStarter && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
             <button
               type="button"
@@ -156,23 +172,22 @@ export function GameDetailsModal({
               className="py-2.5 rounded-xl bg-as-warning text-[#111827] font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
             >
               <Pencil className="w-4 h-4" />
-              <span>Edit App</span>
+              <span>Edit Game</span>
             </button>
 
             {confirmDelete ? (
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setConfirmDelete(false);
-                    onDelete(game.id);
-                  }}
-                  className="flex-1 py-2.5 rounded-xl bg-as-danger text-white font-semibold text-sm hover:opacity-90 cursor-pointer"
+                  disabled={deleting}
+                  onClick={handleConfirmDelete}
+                  className="flex-1 py-2.5 rounded-xl bg-as-danger text-white font-semibold text-sm hover:opacity-90 disabled:opacity-60 cursor-pointer"
                 >
-                  Confirm Delete
+                  {deleting ? 'Deleting...' : 'Confirm'}
                 </button>
                 <button
                   type="button"
+                  disabled={deleting}
                   onClick={() => setConfirmDelete(false)}
                   className="px-4 py-2.5 rounded-xl bg-as-input border border-as-border text-sm text-neutral-200 cursor-pointer"
                 >
@@ -186,7 +201,7 @@ export function GameDetailsModal({
                 className="py-2.5 rounded-xl bg-as-danger text-white font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
-                <span>Delete App</span>
+                <span>Delete Game</span>
               </button>
             )}
           </div>

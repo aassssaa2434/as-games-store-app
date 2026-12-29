@@ -73,8 +73,8 @@
         },
         "coverUrl": {
           "type": "string",
-          "description": "HTTPS URL for cover image or empty string.",
-          "maxLength": 1000
+          "description": "HTTPS URL or compact 310x310 base64 image data URL (max 60000 chars) or empty string.",
+          "maxLength": 60000
         },
         "screenshots": {
           "type": "array",

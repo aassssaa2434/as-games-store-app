@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  increment,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  updateDoc,
+} from 'firebase/firestore';
+import {
   Bell,
   Download,
   ExternalLink,
+  Loader2,
   LockOpen,
   LogIn,
   LogOut,
@@ -12,6 +26,17 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import {
+  db,
+  formatFriendlyFirestoreError,
+  handleFirestoreError,
+  isVerifiedOwner,
+  OperationType,
+  signInAsOwner,
+  signOutOwner,
+  subscribeOwnerAuth,
+  testConnection,
+} from './lib/firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BrandLogo } from './components/BrandLogo';
 import { GameCover } from './components/GameCover';
@@ -19,50 +44,18 @@ import { GameDetailsModal } from './components/GameDetailsModal';
 import { UploadGameModal, type SaveGamePayload } from './components/UploadGameModal';
 import { validateDownloadLink } from './lib/downloadLinks';
 import {
-  isVerifiedOwner,
-  signInAsOwner,
-  signOutOwner,
-  subscribeOwnerAuth,
-} from './lib/ownerAuth';
-import {
   STARTER_GAMES,
-  STORAGE_KEY,
   type GameItem,
   type NotificationItem,
   type ToastItem,
 } from './types';
 
-function loadStoredGames(): GameItem[] {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return STARTER_GAMES;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return STARTER_GAMES;
-    return parsed.filter(
-      (item): item is GameItem =>
-        Boolean(item) &&
-        typeof item.id === 'string' &&
-        typeof item.title === 'string' &&
-        typeof item.developer === 'string' &&
-        typeof item.description === 'string' &&
-        typeof item.downloadUrl === 'string',
-    );
-  } catch {
-    return STARTER_GAMES;
-  }
-}
-
-function saveStoredGames(items: GameItem[]): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-  } catch {
-    throw new Error('Device storage is full. Use a smaller photo or paste an image link instead.');
-  }
-}
-
 function AsGamesStore() {
   const [ownerUser, setOwnerUser] = useState<User | null>(null);
-  const [games, setGames] = useState<GameItem[]>(() => loadStoredGames());
+  const [games, setGames] = useState<GameItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [hasLoadedCloud, setHasLoadedCloud] = useState(false);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 
@@ -80,17 +73,6 @@ function AsGamesStore() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const unsub = subscribeOwnerAuth((nextUser) => {
-      setOwnerUser(nextUser);
-      if (!nextUser) {
-        setUploadModalOpen(false);
-        setEditingGame(null);
-      }
-    });
-    return unsub;
-  }, []);
 
   const pushNotification = useCallback(
     (payload: { title: string; message: string; iconUrl?: string; showProgress?: boolean }) => {
@@ -111,7 +93,41 @@ function AsGamesStore() {
     [],
   );
 
-  // Keyboard shortcut "/" focuses search bar; Escape closes dropdowns.
+  const loadGames = useCallback(async () => {
+    setLoading(true);
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'games'), orderBy('createdAt', 'desc'), limit(50)),
+      );
+      const rows: GameItem[] = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<GameItem, 'id'>),
+      }));
+      setGames(rows);
+      setHasLoadedCloud(true);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'games');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    testConnection().catch(() => {});
+    const unsub = subscribeOwnerAuth((nextUser) => {
+      setOwnerUser(nextUser);
+      if (!nextUser) {
+        setUploadModalOpen(false);
+        setEditingGame(null);
+      }
+    });
+    loadGames().catch((err) => {
+      console.error(err);
+      setLoading(false);
+    });
+    return unsub;
+  }, [loadGames]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (document.activeElement?.tagName || '').toLowerCase();
@@ -139,40 +155,44 @@ function AsGamesStore() {
     };
   }, []);
 
+  const activeCatalog = useMemo(() => {
+    return hasLoadedCloud && games.length === 0 ? STARTER_GAMES : games;
+  }, [games, hasLoadedCloud]);
+
   const filteredGames = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return games;
-    return games.filter(
+    if (!q) return activeCatalog;
+    return activeCatalog.filter(
       (game) =>
         game.title.toLowerCase().includes(q) ||
         game.developer.toLowerCase().includes(q) ||
         game.description.toLowerCase().includes(q),
     );
-  }, [games, searchQuery]);
+  }, [activeCatalog, searchQuery]);
 
   const suggestions = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return [];
-    return games
+    return activeCatalog
       .filter(
         (g) =>
           g.title.toLowerCase().includes(q) ||
           g.developer.toLowerCase().includes(q),
       )
       .slice(0, 6);
-  }, [games, searchQuery]);
+  }, [activeCatalog, searchQuery]);
 
   const handleOwnerLogin = async () => {
     const res = await signInAsOwner();
     if (res.ok) {
       pushNotification({
         title: 'Owner Unlocked',
-        message: 'You now have permission to add, edit, and delete apps.',
+        message: 'You can now publish, edit, and delete games for everyone.',
       });
     } else if (res.reason === 'unauthorized') {
       pushNotification({
         title: 'Access Denied',
-        message: 'Only the store owner account can log in and manage apps.',
+        message: 'Only the store owner Google account can manage games.',
       });
     }
   };
@@ -187,52 +207,85 @@ function AsGamesStore() {
     });
   };
 
-  const handleSaveGame = (payload: SaveGamePayload, existingId: string | null) => {
-    if (!isOwner) {
-      throw new Error('Owner login is required to add or edit apps.');
+  const handleSaveGame = async (payload: SaveGamePayload, existingId: string | null) => {
+    if (!isOwner || !ownerUser) {
+      throw new Error('Owner Google login is required.');
     }
 
-    const nextGames: GameItem[] = existingId
-      ? games.map((g) => (g.id === existingId ? { ...g, ...payload } : g))
-      : [
-          {
-            id: `app-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            ...payload,
-            downloads: 0,
-            createdAt: Date.now(),
-          },
-          ...games,
-        ];
-
-    saveStoredGames(nextGames);
-    setGames(nextGames);
-    setDetailsGame(null);
-
-    pushNotification({
-      title: existingId ? 'App Updated' : 'App Added',
-      message: `${payload.title} is now in AS Games Store.`,
-      iconUrl: payload.coverUrl,
-    });
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'games', existingId), {
+          title: payload.title,
+          developer: payload.developer,
+          description: payload.description,
+          coverUrl: payload.coverUrl,
+          downloadUrl: payload.downloadUrl,
+          fileSize: payload.fileSize,
+          fileName: payload.fileName,
+          updatedAt: serverTimestamp(),
+        });
+        pushNotification({
+          title: 'Game Updated',
+          message: `${payload.title} is updated for all visitors.`,
+          iconUrl: payload.coverUrl,
+        });
+      } else {
+        await addDoc(collection(db, 'games'), {
+          ownerId: ownerUser.uid,
+          title: payload.title,
+          developer: payload.developer,
+          category: 'Other',
+          version: 'v1.0',
+          platform: '',
+          rating: 'Everyone',
+          tags: [],
+          description: payload.description,
+          features: '',
+          guide: '',
+          changelog: '',
+          coverUrl: payload.coverUrl,
+          screenshots: [],
+          downloadUrl: payload.downloadUrl,
+          fileSize: payload.fileSize,
+          fileName: payload.fileName,
+          downloads: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        pushNotification({
+          title: 'Game Published',
+          message: `${payload.title} is saved to Firebase and visible to everyone.`,
+          iconUrl: payload.coverUrl,
+        });
+      }
+      await loadGames();
+      setDetailsGame(null);
+    } catch (err) {
+      throw new Error(formatFriendlyFirestoreError(err));
+    }
   };
 
-  const handleDeleteGame = (gameId: string) => {
+  const handleDeleteGame = async (gameId: string) => {
     if (!isOwner) return;
-    const nextGames = games.filter((g) => g.id !== gameId);
-    saveStoredGames(nextGames);
-    setGames(nextGames);
-    setDetailsGame(null);
-    pushNotification({
-      title: 'App Removed',
-      message: 'The listing has been deleted.',
-    });
+    try {
+      await deleteDoc(doc(db, 'games', gameId));
+      setGames((prev) => prev.filter((g) => g.id !== gameId));
+      setDetailsGame(null);
+      pushNotification({
+        title: 'Game Deleted',
+        message: 'Removed from the store for all visitors.',
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `games/${gameId}`);
+    }
   };
 
-  const handleDownloadGame = (game: GameItem) => {
-    const linkInfo = validateDownloadLink(game.downloadUrl);
+  const handleDownloadGame = async (game: GameItem) => {
+    const linkInfo = validateDownloadLink(game.downloadUrl, game.fileName);
     if (!linkInfo.valid) {
       pushNotification({
         title: 'Link Unavailable',
-        message: linkInfo.error || 'No valid link has been added for this app yet.',
+        message: linkInfo.error || 'No valid link has been added for this game yet.',
       });
       return;
     }
@@ -246,17 +299,22 @@ function AsGamesStore() {
       showProgress: true,
     });
 
-    const nextGames = games.map((item) =>
-      item.id === game.id ? { ...item, downloads: item.downloads + 1 } : item,
-    );
-    try {
-      saveStoredGames(nextGames);
-      setGames(nextGames);
-      setDetailsGame((prev) =>
-        prev && prev.id === game.id ? { ...prev, downloads: prev.downloads + 1 } : prev,
-      );
-    } catch {
-      // Non-fatal if storage is full during counter increment.
+    if (!game.isStarter) {
+      try {
+        await updateDoc(doc(db, 'games', game.id), {
+          downloads: increment(1),
+        });
+        setGames((prev) =>
+          prev.map((item) =>
+            item.id === game.id ? { ...item, downloads: item.downloads + 1 } : item,
+          ),
+        );
+        setDetailsGame((prev) =>
+          prev && prev.id === game.id ? { ...prev, downloads: prev.downloads + 1 } : prev,
+        );
+      } catch (err) {
+        console.error('Download count update failed:', err);
+      }
     }
 
     const a = document.createElement('a');
@@ -300,8 +358,8 @@ function AsGamesStore() {
                 setSearchQuery(e.target.value);
                 setSuggestionsOpen(e.target.value.trim().length > 0);
               }}
-              placeholder="Search apps or developers... (Press /)"
-              aria-label="Search apps"
+              placeholder="Search games or developers... (Press /)"
+              aria-label="Search games"
               className="w-full py-2.5 pl-10 pr-10 rounded-xl bg-as-input border border-as-border text-sm text-white placeholder:text-as-muted focus:border-as-accent focus:shadow-[0_0_0_3px_rgba(99,102,241,0.22)] transition-all"
             />
             {searchQuery && (
@@ -412,7 +470,7 @@ function AsGamesStore() {
                 className="px-3.5 py-2.5 rounded-xl bg-as-accent hover:bg-as-accent-hover text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>Add App</span>
+                <span>Add Game</span>
               </button>
             )}
 
@@ -467,7 +525,7 @@ function AsGamesStore() {
                 Welcome to AS Games Store
               </h1>
               <p className="text-sm sm:text-base text-slate-300 max-w-[600px]">
-                Add your favorite apps and games with a photo, description, developer name, and direct App Store or APK link—saved right on your device.
+                Browse games with 310×310 square artwork and verified App Store or direct APK download links—synced live for everyone via Firebase.
               </p>
             </div>
           </div>
@@ -483,7 +541,7 @@ function AsGamesStore() {
         {searchQuery.trim() && (
           <div className="mb-4 px-4 py-2.5 rounded-xl bg-as-card border border-as-border flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-as-muted">
             <span className="tabular-nums">
-              Showing {filteredGames.length} {filteredGames.length === 1 ? 'app' : 'apps'} matching &quot;{searchQuery.trim()}&quot;
+              Showing {filteredGames.length} {filteredGames.length === 1 ? 'game' : 'games'} matching &quot;{searchQuery.trim()}&quot;
             </span>
             <button
               type="button"
@@ -495,13 +553,18 @@ function AsGamesStore() {
           </div>
         )}
 
-        {/* Apps Grid */}
-        {filteredGames.length === 0 ? (
+        {/* Games Grid */}
+        {loading ? (
+          <div className="rounded-2xl border border-dashed border-as-border bg-as-card py-14 flex items-center justify-center gap-2 text-sm text-as-muted">
+            <Loader2 className="w-4 h-4 animate-spin text-as-accent" />
+            <span>Loading games...</span>
+          </div>
+        ) : filteredGames.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-as-border bg-as-card py-14 px-5 text-center">
             <p className="text-sm text-as-muted mb-4">
               {searchQuery.trim()
-                ? 'No apps match your search.'
-                : 'No apps added yet.'}
+                ? 'No games match your search.'
+                : 'No games published yet.'}
             </p>
             {!searchQuery.trim() && isOwner && (
               <button
@@ -513,32 +576,37 @@ function AsGamesStore() {
                 className="px-4 py-2.5 rounded-xl bg-as-accent hover:bg-as-accent-hover text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>Add Your First App</span>
+                <span>Add Your First Game</span>
               </button>
             )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
             {filteredGames.map((game) => {
-              const linkInfo = validateDownloadLink(game.downloadUrl);
+              const linkInfo = validateDownloadLink(game.downloadUrl, game.fileName);
+              const showDesc =
+                Boolean(game.description) && game.description.trim() !== game.title.trim();
+
               return (
                 <article
                   key={game.id}
                   onClick={() => setDetailsGame(game)}
                   className="rounded-2xl bg-as-card border border-as-border overflow-hidden flex flex-col cursor-pointer transition-all hover:-translate-y-1 hover:border-as-accent"
                 >
-                  <GameCover
-                    src={game.coverUrl}
-                    alt={game.title}
-                    className="w-full h-[165px]"
-                  />
+                  <div className="w-full aspect-square max-h-[310px] mx-auto bg-[#0f172a] overflow-hidden">
+                    <GameCover
+                      src={game.coverUrl}
+                      alt={game.title}
+                      className="w-full h-full"
+                    />
+                  </div>
                   <div className="p-4 flex-1 flex flex-col justify-between">
                     <div>
                       <h3 className="text-base font-bold text-white leading-snug mb-0.5 truncate">
                         {game.title}
                       </h3>
                       <p className="text-xs text-as-muted mb-2.5 truncate">{game.developer}</p>
-                      {game.description && (
+                      {showDesc && (
                         <p className="text-xs text-as-muted line-clamp-2 mb-3 leading-relaxed">
                           {game.description}
                         </p>
@@ -553,7 +621,7 @@ function AsGamesStore() {
                             <span>Direct APK</span>
                           </span>
                         ) : (
-                          <span className="truncate text-[11px]">{linkInfo.host || 'App link'}</span>
+                          <span className="truncate text-[11px]">{linkInfo.host || 'Game link'}</span>
                         )}
                         <span className="tabular-nums shrink-0">{game.downloads} DL</span>
                       </div>
